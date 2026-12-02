@@ -1,11 +1,14 @@
-import { useState } from 'react';
-import { loadDemoState } from './storage';
+import { useEffect, useState } from 'react';
+import { bookWalk, type BookInput } from './booking';
+import { OwnerApp } from './components/OwnerApp';
+import { buildDemoData } from './seed';
+import { STORAGE_KEY, loadDemoForToday, loadState, reseedDemo, saveState, type KeyValueStore } from './storage';
 import type { PawPathData } from './types';
-import './App.css';
 
 type Role = 'owner' | 'walker' | 'admin';
 
 const ROLE_KEY = 'pawpath.role';
+const OWNER_KEY = 'pawpath.owner';
 
 const ROLES: { id: Role; label: string }[] = [
   { id: 'owner', label: 'Owner' },
@@ -13,90 +16,187 @@ const ROLES: { id: Role; label: string }[] = [
   { id: 'admin', label: 'Admin' },
 ];
 
-const COPY: Record<Role, { title: string; body: string; who: string }> = {
-  owner: {
-    title: 'Owner',
-    body: 'Booking a slot, seeing who has your dog, and the month’s total will live here.',
-    who: 'Demo owner, for example Astrid Bakke.',
-  },
-  walker: {
-    title: 'Walker',
-    body: 'Today’s walks, check-in, a note, and a photo will live here.',
-    who: 'Demo walker, for example Jonas Berg.',
-  },
-  admin: {
-    title: 'Admin',
-    body: 'The week, the walkers, and what each owner owes will live here.',
-    who: 'Ingrid Haugen, Fjord Paws.',
-  },
-};
+export interface AppProps {
+  /** Fixed clock for tests. The live app reads the current time. */
+  now?: Date;
+  /** Demo storage. Defaults to localStorage. */
+  store?: KeyValueStore;
+}
+
+function browserStore(): KeyValueStore {
+  return localStorage;
+}
 
 function readRole(): Role {
   try {
     const saved = localStorage.getItem(ROLE_KEY);
     if (saved === 'owner' || saved === 'walker' || saved === 'admin') return saved;
   } catch {
-    // Private mode: stay on the owner placeholder.
+    // Private mode stays on the owner screens.
   }
   return 'owner';
 }
 
-function rememberRole(role: Role) {
+function readOwner(data: PawPathData): string {
   try {
-    localStorage.setItem(ROLE_KEY, role);
+    const saved = localStorage.getItem(OWNER_KEY);
+    if (saved && data.owners.some((owner) => owner.id === saved)) return saved;
   } catch {
-    // The switcher still works for this visit.
+    // Fall through to the first owner.
   }
+  return data.owners[0]?.id ?? '';
 }
 
-export function App() {
+export function App({ now, store }: AppProps = {}) {
+  const clock = () => now ?? new Date();
+  const memory = store ?? browserStore();
   const [role, setRole] = useState<Role>(readRole);
-  const [data] = useState<PawPathData>(loadDemoState);
-  const copy = COPY[role];
+  const [data, setData] = useState<PawPathData>(() => {
+    const instant = now ?? new Date();
+    try {
+      return loadDemoForToday(memory, instant);
+    } catch {
+      return buildDemoData(instant);
+    }
+  });
+  const [ownerId, setOwnerId] = useState(() => readOwner(data));
+
+  useEffect(() => {
+    if (!data.owners.some((owner) => owner.id === ownerId) && data.owners[0]) {
+      setOwnerId(data.owners[0].id);
+    }
+  }, [data.owners, ownerId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(OWNER_KEY, ownerId);
+    } catch {
+      // The picker still works for this visit.
+    }
+  }, [ownerId]);
+
+  function chooseRole(next: Role) {
+    setRole(next);
+    try {
+      localStorage.setItem(ROLE_KEY, next);
+    } catch {
+      // The switcher still works for this visit.
+    }
+  }
+
+  function readFresh(): PawPathData {
+    try {
+      return loadState(memory, buildDemoData(clock()));
+    } catch {
+      return data;
+    }
+  }
+
+  function save(next: PawPathData) {
+    try {
+      saveState(next, memory);
+    } catch {
+      // The change stays on screen when storage is full.
+    }
+    setData(next);
+  }
+
+  function book(input: BookInput): boolean {
+    const fresh = readFresh();
+    const result = bookWalk(fresh, input);
+    if (!result.ok) {
+      setData(fresh);
+      return false;
+    }
+    save(result.data);
+    return true;
+  }
+
+  function resetDemo() {
+    try {
+      setData(reseedDemo(memory, clock()));
+    } catch {
+      setData(buildDemoData(clock()));
+    }
+  }
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== STORAGE_KEY && event.key !== null) return;
+      try {
+        setData(loadState(memory, buildDemoData(clock())));
+      } catch {
+        // Keep what this tab is already showing.
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [memory]);
 
   return (
     <div className="app">
-      <header className="masthead">
-        <div className="brand">
-          <span className="sun" aria-hidden="true" />
-          <div>
-            <p className="eyebrow">Fjord Paws · Oslo</p>
-            <h1>PawPath</h1>
-          </div>
+      <div className="role-bar">
+        <div className="role-switch" role="radiogroup" aria-label="Role">
+          {ROLES.map((item) => (
+            <label key={item.id}>
+              <input
+                className="hit"
+                type="radio"
+                name="pawpath-role"
+                value={item.id}
+                checked={role === item.id}
+                onChange={() => chooseRole(item.id)}
+              />
+              {item.label}
+            </label>
+          ))}
         </div>
-        <p className="tagline">Weekday walks for the neighbourhood dogs.</p>
-      </header>
-
-      <nav className="roles" aria-label="Role">
-        {ROLES.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            aria-pressed={role === item.id}
-            onClick={() => {
-              setRole(item.id);
-              rememberRole(item.id);
-            }}
-          >
-            {item.label}
-          </button>
-        ))}
-      </nav>
-
-      <main>
-        <section className="placeholder" aria-labelledby="role-heading">
-          <p className="kicker">Coming next</p>
-          <h2 id="role-heading">{copy.title}</h2>
-          <p>{copy.body}</p>
-          <p className="who">{copy.who}</p>
-          <p className="meta">
-            Demo data in this browser: {data.owners.length} owners, {data.dogs.length} dogs,{' '}
-            {data.walkers.length} walkers.
-          </p>
-        </section>
+        {role === 'owner' ? (
+          <label className="viewer">
+            Viewing as
+            <select value={ownerId} onChange={(event) => setOwnerId(event.target.value)}>
+              {data.owners.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        <button type="button" className="reset-demo" onClick={resetDemo}>
+          Reset demo data
+        </button>
+      </div>
+      <main className="screen">
+        {/* Stand-in mark. Replace public/logo-mark.svg when the client logo arrives. */}
+        <header className="brand">
+          <img src={`${import.meta.env.BASE_URL}logo-mark.svg`} width={26} height={40} alt="PawPath" />
+          <span className="wordmark">PawPath</span>
+        </header>
+        {role === 'owner' ? (
+          <OwnerApp data={data} ownerId={ownerId} now={clock} onBook={book} onRead={readFresh} onSave={save} onSync={setData} />
+        ) : (
+          <Later role={role} />
+        )}
       </main>
-
-      <p className="foot">No login. The role switcher is only a demo control.</p>
     </div>
+  );
+}
+
+function Later({ role }: { role: 'walker' | 'admin' }) {
+  const title = role === 'walker' ? 'Walker' : 'Admin';
+  const body =
+    role === 'walker'
+      ? "Today's walks, check-in, and photos are coming next."
+      : 'The weekly schedule is coming next.';
+  return (
+    <section className="owner">
+      <div className="titlebar">
+        <h1>{title}</h1>
+      </div>
+      <div className="phone-body">
+        <p className="later">{body}</p>
+      </div>
+    </section>
   );
 }

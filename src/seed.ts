@@ -1,15 +1,17 @@
+import { nextWeekdays, previousWeekdays } from './format';
 import {
   GROUP_WALK_MAX_DOGS,
-  SLOTS,
   bookingViolations,
   isValidWalkWhen,
   ownerHasActiveBookingOnWalk,
+  parseIsoDate,
   quoteBookingPrice,
 } from './rules';
 import type {
   Admin,
   Booking,
   BookingStatus,
+  CheckIn,
   Dog,
   DurationMin,
   Owner,
@@ -21,14 +23,14 @@ import type {
 } from './types';
 
 /**
- * Demo week for Fjord Paws: Monday 30 November 2026 through Friday 4 December 2026.
- * The first dog on a booking pays full price. Each further dog is 100 NOK less.
- * No owner has two bookings on the same walk, so nobody is already on the walk.
- * One free cancel (Erik, Thursday) and one late cancel (Liv, Friday) are included.
+ * Demo data is built from a clock, in Europe/Oslo.
+ * The ten weekdays before today are finished walks. The next five weekdays,
+ * the same ones the day picker offers, are still to come.
+ * A finished walk stays `booked` so it is still owed, and its check-in has an end time.
  * Freya and Storm are the two solo-only dogs.
  */
 
-export const SEED_VERSION = 2;
+export const SEED_VERSION = 4;
 
 export const admin: Admin = {
   id: 'admin_ingrid',
@@ -86,13 +88,6 @@ export const dogs: Dog[] = [
   { id: 'dog_maja', ownerId: 'owner_ole', name: 'Maja', breed: 'Beagle', soloOnly: false },
 ];
 
-const MON = '2026-11-30';
-const TUE = '2026-12-01';
-const WED = '2026-12-02';
-const THU = '2026-12-03';
-const FRI = '2026-12-04';
-
-const walkerById = new Map(walkers.map((walker) => [walker.id, walker]));
 
 const slotCode: Record<Slot, string> = {
   '8-10': '0810',
@@ -100,130 +95,395 @@ const slotCode: Record<Slot, string> = {
   '15-17': '1517',
 };
 
-export function walkId(date: string, slot: Slot): string {
-  return `walk_${date.replaceAll('-', '')}_${slotCode[slot]}`;
-}
-
-function scheduled(date: string, slot: Slot, duration: DurationMin, type: WalkType, walkerId: string): Walk {
-  const walker = walkerById.get(walkerId);
-  if (!walker) throw new Error(`Unknown walker ${walkerId}`);
-  return {
-    id: walkId(date, slot),
-    date,
-    slot,
-    duration,
-    type,
-    walkerId: walker.id,
-    walkerName: walker.name,
-  };
-}
-
-export const walks: Walk[] = [
-  scheduled(MON, '8-10', 60, 'group', 'walker_jonas'),
-  scheduled(MON, '11-13', 60, 'solo', 'walker_kari'),
-  scheduled(MON, '15-17', 30, 'group', 'walker_magnus'),
-  scheduled(TUE, '8-10', 60, 'group', 'walker_silje'),
-  scheduled(TUE, '11-13', 60, 'solo', 'walker_henrik'),
-  scheduled(TUE, '15-17', 30, 'group', 'walker_nora'),
-  scheduled(WED, '8-10', 60, 'group', 'walker_jonas'),
-  scheduled(WED, '11-13', 30, 'group', 'walker_kari'),
-  scheduled(WED, '15-17', 60, 'solo', 'walker_magnus'),
-  scheduled(THU, '8-10', 60, 'group', 'walker_silje'),
-  scheduled(THU, '11-13', 30, 'group', 'walker_henrik'),
-  scheduled(THU, '15-17', 60, 'solo', 'walker_nora'),
-  scheduled(FRI, '8-10', 60, 'group', 'walker_jonas'),
-  scheduled(FRI, '11-13', 30, 'group', 'walker_magnus'),
-  scheduled(FRI, '15-17', 60, 'solo', 'walker_kari'),
-];
-
-const walkById = new Map(walks.map((walk) => [walk.id, walk]));
-
-interface BookingDraft {
-  id: string;
+interface Seat {
   ownerId: string;
   dogIds: string[];
-  date: string;
+  status?: BookingStatus;
+}
+
+interface DayPlan {
   slot: Slot;
-  status: BookingStatus;
+  duration: DurationMin;
+  type: WalkType;
+  seats: Seat[];
+  unassigned?: boolean;
 }
 
-const builtBookings: Booking[] = [];
-
-function book(draft: BookingDraft): Booking {
-  const id = walkId(draft.date, draft.slot);
-  const walk = walkById.get(id);
-  if (!walk) throw new Error(`Unknown walk ${id}`);
-  const row: Booking = {
-    id: draft.id,
-    ownerId: draft.ownerId,
-    dogIds: draft.dogIds,
-    walkId: id,
-    status: draft.status,
-    price: quoteBookingPrice(
-      walk,
-      draft.dogIds.length,
-      ownerHasActiveBookingOnWalk(draft.ownerId, id, builtBookings),
-    ),
-  };
-  builtBookings.push(row);
-  return row;
-}
-
-export const bookings: Booking[] = [
-  book({ id: 'book_mon_astrid', ownerId: 'owner_astrid', dogIds: ['dog_luna', 'dog_tassen'], date: MON, slot: '8-10', status: 'booked' }),
-  book({ id: 'book_mon_erik', ownerId: 'owner_erik', dogIds: ['dog_balder'], date: MON, slot: '8-10', status: 'booked' }),
-  book({ id: 'book_mon_marte', ownerId: 'owner_marte', dogIds: ['dog_freya'], date: MON, slot: '11-13', status: 'booked' }),
-  book({ id: 'book_mon_liv', ownerId: 'owner_liv', dogIds: ['dog_nusse'], date: MON, slot: '15-17', status: 'booked' }),
-  book({ id: 'book_mon_lars', ownerId: 'owner_lars', dogIds: ['dog_odin'], date: MON, slot: '15-17', status: 'booked' }),
-  book({ id: 'book_mon_ole', ownerId: 'owner_ole', dogIds: ['dog_maja'], date: MON, slot: '15-17', status: 'booked' }),
-  book({ id: 'book_mon_thomas', ownerId: 'owner_thomas', dogIds: ['dog_tiril'], date: MON, slot: '15-17', status: 'booked' }),
-
-  book({ id: 'book_tue_erik', ownerId: 'owner_erik', dogIds: ['dog_pelle'], date: TUE, slot: '8-10', status: 'booked' }),
-  book({ id: 'book_tue_marte', ownerId: 'owner_marte', dogIds: ['dog_saga'], date: TUE, slot: '8-10', status: 'booked' }),
-  book({ id: 'book_tue_liv', ownerId: 'owner_liv', dogIds: ['dog_bjorn'], date: TUE, slot: '8-10', status: 'booked' }),
-  book({ id: 'book_tue_hanna', ownerId: 'owner_hanna', dogIds: ['dog_storm'], date: TUE, slot: '11-13', status: 'booked' }),
-  book({ id: 'book_tue_astrid', ownerId: 'owner_astrid', dogIds: ['dog_luna'], date: TUE, slot: '15-17', status: 'booked' }),
-
-  book({ id: 'book_wed_thomas', ownerId: 'owner_thomas', dogIds: ['dog_tiril'], date: WED, slot: '8-10', status: 'booked' }),
-  book({ id: 'book_wed_ole', ownerId: 'owner_ole', dogIds: ['dog_maja'], date: WED, slot: '8-10', status: 'booked' }),
-  book({ id: 'book_wed_lars', ownerId: 'owner_lars', dogIds: ['dog_odin'], date: WED, slot: '8-10', status: 'booked' }),
-  book({ id: 'book_wed_liv', ownerId: 'owner_liv', dogIds: ['dog_nusse', 'dog_bjorn'], date: WED, slot: '11-13', status: 'booked' }),
-  book({ id: 'book_wed_erik', ownerId: 'owner_erik', dogIds: ['dog_balder'], date: WED, slot: '11-13', status: 'booked' }),
-  book({ id: 'book_wed_marte', ownerId: 'owner_marte', dogIds: ['dog_freya'], date: WED, slot: '15-17', status: 'booked' }),
-
-  book({ id: 'book_thu_astrid', ownerId: 'owner_astrid', dogIds: ['dog_luna', 'dog_tassen'], date: THU, slot: '8-10', status: 'booked' }),
-  book({ id: 'book_thu_erik', ownerId: 'owner_erik', dogIds: ['dog_pelle'], date: THU, slot: '8-10', status: 'cancelled' }),
-  book({ id: 'book_thu_ole', ownerId: 'owner_ole', dogIds: ['dog_maja'], date: THU, slot: '8-10', status: 'booked' }),
-  book({ id: 'book_thu_lars', ownerId: 'owner_lars', dogIds: ['dog_odin'], date: THU, slot: '11-13', status: 'booked' }),
-  book({ id: 'book_thu_thomas', ownerId: 'owner_thomas', dogIds: ['dog_tiril'], date: THU, slot: '11-13', status: 'booked' }),
-  book({ id: 'book_thu_liv', ownerId: 'owner_liv', dogIds: ['dog_nusse'], date: THU, slot: '11-13', status: 'booked' }),
-  book({ id: 'book_thu_hanna', ownerId: 'owner_hanna', dogIds: ['dog_storm'], date: THU, slot: '15-17', status: 'booked' }),
-
-  book({ id: 'book_fri_marte', ownerId: 'owner_marte', dogIds: ['dog_saga'], date: FRI, slot: '8-10', status: 'booked' }),
-  book({ id: 'book_fri_erik', ownerId: 'owner_erik', dogIds: ['dog_balder', 'dog_pelle'], date: FRI, slot: '8-10', status: 'booked' }),
-  book({ id: 'book_fri_liv', ownerId: 'owner_liv', dogIds: ['dog_bjorn'], date: FRI, slot: '8-10', status: 'late_cancel' }),
-  book({ id: 'book_fri_astrid', ownerId: 'owner_astrid', dogIds: ['dog_tassen'], date: FRI, slot: '11-13', status: 'booked' }),
-  book({ id: 'book_fri_ole', ownerId: 'owner_ole', dogIds: ['dog_maja'], date: FRI, slot: '11-13', status: 'booked' }),
-  book({ id: 'book_fri_lars', ownerId: 'owner_lars', dogIds: ['dog_odin'], date: FRI, slot: '11-13', status: 'booked' }),
-  book({ id: 'book_fri_thomas', ownerId: 'owner_thomas', dogIds: ['dog_tiril'], date: FRI, slot: '11-13', status: 'booked' }),
-  book({ id: 'book_fri_hanna', ownerId: 'owner_hanna', dogIds: ['dog_storm'], date: FRI, slot: '15-17', status: 'booked' }),
+/** Rotating past days. Each dog is in at most one slot that day. */
+const PAST_TEMPLATES: DayPlan[][] = [
+  [
+    {
+      slot: '8-10',
+      duration: 60,
+      type: 'group',
+      seats: [
+        { ownerId: 'owner_astrid', dogIds: ['dog_luna', 'dog_tassen'] },
+        { ownerId: 'owner_erik', dogIds: ['dog_balder'] },
+        { ownerId: 'owner_lars', dogIds: ['dog_odin'] },
+      ],
+    },
+    {
+      slot: '11-13',
+      duration: 60,
+      type: 'solo',
+      seats: [{ ownerId: 'owner_marte', dogIds: ['dog_freya'] }],
+    },
+    {
+      slot: '15-17',
+      duration: 30,
+      type: 'group',
+      seats: [
+        { ownerId: 'owner_liv', dogIds: ['dog_nusse', 'dog_bjorn'] },
+        { ownerId: 'owner_ole', dogIds: ['dog_maja'] },
+      ],
+    },
+  ],
+  [
+    {
+      slot: '8-10',
+      duration: 60,
+      type: 'group',
+      seats: [
+        { ownerId: 'owner_erik', dogIds: ['dog_balder', 'dog_pelle'] },
+        { ownerId: 'owner_ole', dogIds: ['dog_maja'] },
+      ],
+    },
+    {
+      slot: '11-13',
+      duration: 60,
+      type: 'solo',
+      seats: [{ ownerId: 'owner_hanna', dogIds: ['dog_storm'] }],
+    },
+    {
+      slot: '15-17',
+      duration: 30,
+      type: 'group',
+      seats: [
+        { ownerId: 'owner_astrid', dogIds: ['dog_luna'] },
+        { ownerId: 'owner_marte', dogIds: ['dog_saga'] },
+        { ownerId: 'owner_thomas', dogIds: ['dog_tiril'] },
+      ],
+    },
+  ],
+  [
+    {
+      slot: '8-10',
+      duration: 30,
+      type: 'group',
+      seats: [
+        { ownerId: 'owner_liv', dogIds: ['dog_nusse'] },
+        { ownerId: 'owner_lars', dogIds: ['dog_odin'] },
+        { ownerId: 'owner_thomas', dogIds: ['dog_tiril'] },
+      ],
+    },
+    {
+      slot: '11-13',
+      duration: 60,
+      type: 'group',
+      seats: [
+        { ownerId: 'owner_astrid', dogIds: ['dog_tassen'] },
+        { ownerId: 'owner_erik', dogIds: ['dog_pelle'] },
+      ],
+    },
+    {
+      slot: '15-17',
+      duration: 60,
+      type: 'solo',
+      seats: [{ ownerId: 'owner_marte', dogIds: ['dog_freya'] }],
+    },
+  ],
 ];
 
-export const demoData: PawPathData = {
-  admin,
-  owners,
-  dogs,
-  walkers,
-  walks,
-  bookings,
-  checkIns: [],
-};
+/** Next five weekdays. Day 3 leaves 08–10 open so a new 60-minute booking can be created. */
+const UPCOMING: DayPlan[][] = [
+  [
+    {
+      slot: '8-10',
+      duration: 60,
+      type: 'group',
+      seats: [
+        { ownerId: 'owner_astrid', dogIds: ['dog_luna', 'dog_tassen'] },
+        { ownerId: 'owner_erik', dogIds: ['dog_balder'] },
+      ],
+    },
+    {
+      slot: '11-13',
+      duration: 60,
+      type: 'solo',
+      seats: [{ ownerId: 'owner_marte', dogIds: ['dog_freya'] }],
+    },
+    {
+      slot: '15-17',
+      duration: 30,
+      type: 'group',
+      seats: [
+        { ownerId: 'owner_liv', dogIds: ['dog_nusse'] },
+        { ownerId: 'owner_ole', dogIds: ['dog_maja'] },
+      ],
+    },
+  ],
+  [
+    {
+      slot: '8-10',
+      duration: 60,
+      type: 'group',
+      seats: [
+        { ownerId: 'owner_erik', dogIds: ['dog_balder'] },
+        { ownerId: 'owner_lars', dogIds: ['dog_odin'] },
+        { ownerId: 'owner_thomas', dogIds: ['dog_tiril'] },
+        { ownerId: 'owner_ole', dogIds: ['dog_maja'] },
+      ],
+    },
+    {
+      slot: '11-13',
+      duration: 60,
+      type: 'solo',
+      seats: [{ ownerId: 'owner_hanna', dogIds: ['dog_storm'] }],
+    },
+    {
+      slot: '15-17',
+      duration: 30,
+      type: 'group',
+      seats: [{ ownerId: 'owner_marte', dogIds: ['dog_saga'] }],
+    },
+  ],
+  [
+    {
+      slot: '8-10',
+      duration: 30,
+      type: 'group',
+      seats: [{ ownerId: 'owner_liv', dogIds: ['dog_bjorn'] }],
+    },
+    {
+      slot: '11-13',
+      duration: 60,
+      type: 'group',
+      unassigned: true,
+      seats: [
+        { ownerId: 'owner_marte', dogIds: ['dog_saga'] },
+        { ownerId: 'owner_lars', dogIds: ['dog_odin'] },
+      ],
+    },
+    {
+      slot: '15-17',
+      duration: 60,
+      type: 'solo',
+      seats: [{ ownerId: 'owner_hanna', dogIds: ['dog_storm'] }],
+    },
+  ],
+  [
+    {
+      slot: '11-13',
+      duration: 30,
+      type: 'group',
+      seats: [{ ownerId: 'owner_marte', dogIds: ['dog_saga'] }],
+    },
+    {
+      slot: '15-17',
+      duration: 60,
+      type: 'solo',
+      seats: [{ ownerId: 'owner_marte', dogIds: ['dog_freya'] }],
+    },
+  ],
+  [
+    {
+      slot: '8-10',
+      duration: 60,
+      type: 'group',
+      seats: [
+        { ownerId: 'owner_astrid', dogIds: ['dog_luna'] },
+        { ownerId: 'owner_erik', dogIds: ['dog_pelle'] },
+      ],
+    },
+    {
+      slot: '11-13',
+      duration: 30,
+      type: 'group',
+      seats: [
+        { ownerId: 'owner_ole', dogIds: ['dog_maja'] },
+        { ownerId: 'owner_lars', dogIds: ['dog_odin'] },
+      ],
+    },
+    {
+      slot: '15-17',
+      duration: 60,
+      type: 'solo',
+      seats: [{ ownerId: 'owner_hanna', dogIds: ['dog_storm'] }],
+    },
+  ],
+];
 
-const DEMO_DATES = [MON, TUE, WED, THU, FRI];
+function osloInstant(isoDate: string, hour: number, minute: number): string {
+  const { year, month, day } = parseIsoDate(isoDate);
+  const guess = Date.UTC(year, month - 1, day, hour, minute, 0);
+  const offsetAt = (utc: number) => {
+    const instant = new Date(utc);
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Europe/Oslo',
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }).formatToParts(instant);
+    const value: Record<string, string> = {};
+    for (const part of parts) {
+      if (part.type !== 'literal') value[part.type] = part.value;
+    }
+    let wallHour = Number(value.hour);
+    if (wallHour === 24) wallHour = 0;
+    const wallAsUtc = Date.UTC(
+      Number(value.year),
+      Number(value.month) - 1,
+      Number(value.day),
+      wallHour,
+      Number(value.minute),
+      Number(value.second),
+    );
+    return wallAsUtc - (instant.getTime() - instant.getMilliseconds());
+  };
+  const offset = offsetAt(guess);
+  let utc = guess - offset;
+  const again = offsetAt(utc);
+  if (again !== offset) utc = guess - again;
+  return new Date(utc).toISOString();
+}
 
-/** Human-readable problems. An empty list means the demo week obeys the rules. */
-export function auditDemoData(data: PawPathData = demoData): string[] {
+function assignedWalker(dayIndex: number, slotIndex: number): Walker {
+  return walkers[(dayIndex + slotIndex * 2) % walkers.length];
+}
+
+function plansForPast(index: number): DayPlan[] {
+  const plans = structuredClone(PAST_TEMPLATES[index % PAST_TEMPLATES.length]);
+  if (index === 8) {
+    for (const plan of plans) {
+      for (const seat of plan.seats) {
+        if (seat.ownerId === 'owner_thomas') seat.status = 'cancelled';
+      }
+    }
+  }
+  if (index === 9) {
+    for (const plan of plans) {
+      for (const seat of plan.seats) {
+        if (seat.ownerId === 'owner_liv') seat.status = 'late_cancel';
+      }
+    }
+    const afternoon = plans.find((plan) => plan.slot === '15-17');
+    afternoon?.seats.push({ ownerId: 'owner_astrid', dogIds: ['dog_tassen'], status: 'late_cancel' });
+  }
+  return plans;
+}
+
+function addPlans(
+  date: string,
+  dayIndex: number,
+  plans: DayPlan[],
+  walks: Walk[],
+  bookings: Booking[],
+  past: boolean,
+) {
+  plans.forEach((plan, slotIndex) => {
+    const walker = plan.unassigned ? null : assignedWalker(past ? dayIndex : dayIndex + 3, slotIndex);
+    const walk: Walk = {
+      id: `walk_${date.replaceAll('-', '')}_${slotCode[plan.slot]}_${plan.type}${plan.duration}`,
+      date,
+      slot: plan.slot,
+      duration: plan.duration,
+      type: plan.type,
+      walkerId: walker?.id ?? '',
+      walkerName: walker?.name ?? '',
+    };
+    walks.push(walk);
+    for (const seat of plan.seats) {
+      bookings.push({
+        id: `book_${date}_${slotCode[plan.slot]}_${seat.ownerId}`,
+        ownerId: seat.ownerId,
+        dogIds: [...seat.dogIds],
+        walkId: walk.id,
+        status: seat.status ?? 'booked',
+        price: quoteBookingPrice(walk, seat.dogIds.length, ownerHasActiveBookingOnWalk(seat.ownerId, walk.id, bookings)),
+      });
+    }
+  });
+}
+
+function checkTimes(date: string, slot: Slot, duration: DurationMin): { startedAt: string; endedAt: string } {
+  const [hour, minute] = slot === '8-10' ? [8, 6] : slot === '11-13' ? [11, 4] : [15, 5];
+  const end = hour * 60 + minute + (duration === 60 ? 62 : 34);
+  return {
+    startedAt: osloInstant(date, hour, minute),
+    endedAt: osloInstant(date, Math.floor(end / 60), end % 60),
+  };
+}
+
+function placeholderPhoto(caption: string, sunX: number): string {
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="96" viewBox="0 0 160 96">` +
+    `<rect width="160" height="96" fill="#1E5C33"/>` +
+    `<circle cx="${sunX}" cy="26" r="12" fill="#FFC51C"/>` +
+    `<path d="M0 72 L36 48 L68 64 L108 40 L160 70 L160 96 L0 96 Z" fill="#164626"/>` +
+    `<text x="10" y="90" fill="#ffffff" font-size="12" font-family="Nunito,sans-serif">${caption}</text>` +
+    `</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+/** People, walks, and bookings for the fortnight before `now` and the next five weekdays. */
+export function buildDemoData(now: Date = new Date()): PawPathData {
+  const past = previousWeekdays(now, 10);
+  const upcoming = nextWeekdays(now, 5);
+  const walks: Walk[] = [];
+  const bookings: Booking[] = [];
+  const checkIns: CheckIn[] = [];
+
+  past.forEach((date, index) => addPlans(date, index, plansForPast(index), walks, bookings, true));
+  upcoming.forEach((date, index) => addPlans(date, index, UPCOMING[index], walks, bookings, false));
+
+  for (const walk of walks) {
+    if (!past.includes(walk.date)) continue;
+    if (!bookings.some((booking) => booking.walkId === walk.id && booking.status === 'booked')) continue;
+    const times = checkTimes(walk.date, walk.slot, walk.duration);
+    checkIns.push({
+      id: `check_${walk.date}_${slotCode[walk.slot]}`,
+      walkId: walk.id,
+      startedAt: times.startedAt,
+      endedAt: times.endedAt,
+      photo: null,
+      note: 'A calm loop and plenty of sniffs.',
+    });
+  }
+
+  const illustrated = walks
+    .filter(
+      (walk) =>
+        past.includes(walk.date) &&
+        bookings.some((booking) => booking.walkId === walk.id && booking.status === 'booked' && booking.dogIds.includes('dog_luna')),
+    )
+    .sort((a, b) => b.date.localeCompare(a.date) || a.slot.localeCompare(b.slot));
+  const captions = [
+    { caption: 'Park', sun: 124, note: 'Luna and Tassen kept a steady pace. Balder found every puddle.' },
+    { caption: 'Loop', sun: 28, note: 'Luna had a quiet loop and plenty of sniffs.' },
+  ];
+  illustrated.slice(0, 2).forEach((walk, index) => {
+    const checkIn = checkIns.find((item) => item.walkId === walk.id);
+    const caption = captions[index];
+    if (!checkIn || !caption) return;
+    checkIn.photo = placeholderPhoto(caption.caption, caption.sun);
+    checkIn.note = caption.note;
+  });
+
+  return { admin, owners, dogs, walkers, walks, bookings, checkIns };
+}
+
+export const demoData: PawPathData = buildDemoData();
+
+/** Human-readable problems. An empty list means this clock's demo obeys the rules. */
+export function auditDemoData(data: PawPathData, now: Date): string[] {
   const problems: string[] = [];
+  const past = previousWeekdays(now, 10);
+  const upcoming = nextWeekdays(now, 5);
+  const allowed = new Set([...past, ...upcoming]);
 
   if (data.admin.name !== 'Ingrid Haugen') problems.push(`Admin is ${data.admin.name}, expected Ingrid Haugen.`);
   if (data.walkers.length !== 6) problems.push(`Expected 6 walkers, found ${data.walkers.length}.`);
@@ -232,42 +492,63 @@ export function auditDemoData(data: PawPathData = demoData): string[] {
 
   const soloOnly = data.dogs.filter((dog) => dog.soloOnly);
   if (soloOnly.length !== 2) problems.push(`Expected 2 solo-only dogs, found ${soloOnly.length}.`);
-  const soloNames = soloOnly.map((dog) => dog.name).sort();
-  if (soloNames.join(',') !== 'Freya,Storm') problems.push(`Solo-only dogs are ${soloNames.join(', ')}.`);
+  if (soloOnly.map((dog) => dog.name).sort().join(',') !== 'Freya,Storm') {
+    problems.push(`Solo-only dogs are ${soloOnly.map((dog) => dog.name).join(', ')}.`);
+  }
 
   const ownerIds = new Set(data.owners.map((owner) => owner.id));
   for (const dog of data.dogs) {
     if (!ownerIds.has(dog.ownerId)) problems.push(`${dog.name} has no owner.`);
   }
 
-  const dates = [...new Set(data.walks.map((walk) => walk.date))].sort();
-  if (dates.join(',') !== DEMO_DATES.join(',')) {
-    problems.push(`Walk dates are ${dates.join(', ')}.`);
-  }
-
-  const usedWalkers = new Set<string>();
-  for (const date of DEMO_DATES) {
-    const day = data.walks.filter((walk) => walk.date === date);
-    if (day.length !== SLOTS.length) problems.push(`${date} has ${day.length} walks.`);
-    for (const slot of SLOTS) {
-      if (day.filter((walk) => walk.slot === slot).length !== 1) {
-        problems.push(`${date} ${slot} is missing or duplicated.`);
-      }
-    }
-  }
-
   for (const walk of data.walks) {
+    if (!allowed.has(walk.date)) problems.push(`${walk.id} is outside the demo fortnight.`);
     if (!isValidWalkWhen(walk.date, walk.slot)) problems.push(`${walk.id} is not a weekday slot.`);
     if (walk.type === 'solo' && walk.duration !== 60) problems.push(`${walk.id} solo walk is not 60 minutes.`);
+    if (!walk.walkerId && !walk.walkerName) continue;
     const walker = data.walkers.find((item) => item.id === walk.walkerId);
     if (!walker) problems.push(`${walk.id} has unknown walker ${walk.walkerId}.`);
     else if (walker.name !== walk.walkerName) {
       problems.push(`${walk.id} snapshot "${walk.walkerName}" does not match ${walker.name}.`);
     }
-    usedWalkers.add(walk.walkerId);
   }
+
+  for (const date of past) {
+    const day = data.walks.filter((walk) => walk.date === date);
+    if (day.length === 0) problems.push(`${date} has no past walk.`);
+    if (day.some((walk) => !walk.walkerId)) problems.push(`${date} has an unassigned past walk.`);
+  }
+  for (const date of upcoming) {
+    const booked = data.bookings.some((booking) => {
+      const walk = data.walks.find((item) => item.id === booking.walkId);
+      return walk?.date === date && booking.status === 'booked';
+    });
+    if (!booked) problems.push(`${date} has no upcoming booking.`);
+  }
+
+  const upcomingWalks = data.walks.filter((walk) => upcoming.includes(walk.date));
+  if (!upcomingWalks.some((walk) => !walk.walkerId && !walk.walkerName)) {
+    problems.push('No upcoming walk is waiting for a walker.');
+  }
+  const seatedOn = (walk: Walk) =>
+    data.bookings
+      .filter((booking) => booking.walkId === walk.id && booking.status === 'booked')
+      .flatMap((booking) => booking.dogIds);
+  if (!upcomingWalks.some((walk) => walk.type === 'group' && seatedOn(walk).length === GROUP_WALK_MAX_DOGS)) {
+    problems.push('No upcoming group walk is full.');
+  }
+  if (!upcomingWalks.some((walk) => walk.type === 'group' && seatedOn(walk).length < GROUP_WALK_MAX_DOGS)) {
+    problems.push('Every upcoming group walk is full.');
+  }
+  const astridUpcoming = data.bookings.some((booking) => {
+    const walk = data.walks.find((item) => item.id === booking.walkId);
+    return booking.ownerId === 'owner_astrid' && booking.status === 'booked' && !!walk && upcoming.includes(walk.date);
+  });
+  if (!astridUpcoming) problems.push('Astrid has no upcoming walk.');
+
+  const usedWalkers = new Set(data.walks.map((walk) => walk.walkerId).filter(Boolean));
   for (const walker of data.walkers) {
-    if (!usedWalkers.has(walker.id)) problems.push(`${walker.name} has no walk this week.`);
+    if (!usedWalkers.has(walker.id)) problems.push(`${walker.name} has no walk.`);
   }
 
   const statuses = new Set(data.bookings.map((booking) => booking.status));
@@ -284,11 +565,7 @@ export function auditDemoData(data: PawPathData = demoData): string[] {
       problems.push(`${booking.id} points at missing walk ${booking.walkId}.`);
       return;
     }
-    const alreadyThere = ownerHasActiveBookingOnWalk(
-      booking.ownerId,
-      walk.id,
-      data.bookings.slice(0, index),
-    );
+    const alreadyThere = ownerHasActiveBookingOnWalk(booking.ownerId, walk.id, data.bookings.slice(0, index));
     const expected = quoteBookingPrice(walk, booking.dogIds.length, alreadyThere);
     if (booking.price !== expected) problems.push(`${booking.id} price ${booking.price} should be ${expected}.`);
     const others = data.bookings.filter((item) => item.id !== booking.id);
@@ -304,16 +581,29 @@ export function auditDemoData(data: PawPathData = demoData): string[] {
   });
 
   for (const walk of data.walks) {
-    const seated = data.bookings
-      .filter((booking) => booking.walkId === walk.id && booking.status === 'booked')
-      .flatMap((booking) => booking.dogIds);
-    if (walk.type === 'solo' && seated.length !== 1) {
-      problems.push(`${walk.id} has ${seated.length} booked dogs.`);
-    }
+    const seated = seatedOn(walk);
+    if (walk.type === 'solo' && seated.length !== 1) problems.push(`${walk.id} has ${seated.length} booked dogs.`);
     if (walk.type === 'group' && (seated.length < 1 || seated.length > GROUP_WALK_MAX_DOGS)) {
       problems.push(`${walk.id} has ${seated.length} booked dogs.`);
     }
   }
 
+  const illustrated = data.checkIns.filter((checkIn) => checkIn.photo && checkIn.note.trim() && checkIn.endedAt);
+  if (illustrated.length < 2) problems.push(`Expected at least 2 illustrated check-ins, found ${illustrated.length}.`);
+  for (const walk of data.walks.filter((item) => past.includes(item.date))) {
+    const walked = data.bookings.some((booking) => booking.walkId === walk.id && booking.status === 'booked');
+    if (!walked) continue;
+    const checkIn = data.checkIns.find((item) => item.walkId === walk.id);
+    if (!checkIn?.endedAt || !checkIn.startedAt || !checkIn.note.trim()) {
+      problems.push(`${walk.id} is missing a finished check-in.`);
+    }
+  }
+  for (const checkIn of data.checkIns) {
+    const walk = data.walks.find((item) => item.id === checkIn.walkId);
+    if (!walk) problems.push(`${checkIn.id} points at a missing walk.`);
+    else if (!past.includes(walk.date)) problems.push(`${checkIn.id} is on a walk that has not happened.`);
+  }
+
   return problems;
 }
+

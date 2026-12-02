@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { SEED_VERSION, demoData } from './seed';
-import { STORAGE_KEY, loadState, type KeyValueStore } from './storage';
+import { SEED_VERSION, buildDemoData, demoData } from './seed';
+import { STORAGE_KEY, loadDemoForToday, loadState, saveState, type KeyValueStore } from './storage';
 
 function memoryStore(initial?: string): KeyValueStore & { raw(): string | null } {
   const values = new Map<string, string>();
@@ -42,5 +42,29 @@ describe('local demo data', () => {
     const loaded = loadState(stale);
     expect(loaded.walks).toHaveLength(demoData.walks.length);
     expect(JSON.parse(stale.raw() ?? '{}').seedVersion).toBe(SEED_VERSION);
+  });
+
+  it('writes a later booking back into the same key', () => {
+    const store = memoryStore();
+    const first = loadState(store);
+    const extra = { ...first.bookings[0], id: 'book_saved' };
+    saveState({ ...first, bookings: [...first.bookings, extra] }, store);
+    expect(loadState(store).bookings.some((booking) => booking.id === 'book_saved')).toBe(true);
+  });
+
+  it('keeps a same-day edit and reseeds when the anchor is another day', () => {
+    const store = memoryStore();
+    const december = buildDemoData(new Date('2026-12-02T12:00:00.000Z'));
+    saveState(december, store, '2026-12-02');
+    const extra = { ...december.bookings[0], id: 'book_saved' };
+    saveState({ ...december, bookings: [...december.bookings, extra] }, store);
+
+    const sameDay = loadDemoForToday(store, new Date('2026-12-02T18:00:00.000Z'));
+    expect(sameDay.bookings.some((booking) => booking.id === 'book_saved')).toBe(true);
+
+    const january = loadDemoForToday(store, new Date('2027-01-13T12:00:00.000Z'));
+    expect(january.bookings.some((booking) => booking.id === 'book_saved')).toBe(false);
+    expect(january.walks.some((walk) => walk.date.startsWith('2027-01'))).toBe(true);
+    expect(JSON.parse(store.raw() ?? '{}').anchor).toBe('2027-01-13');
   });
 });
