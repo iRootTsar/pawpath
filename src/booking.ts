@@ -90,11 +90,14 @@ export interface BookPreview {
   showCancellationNote: boolean;
 }
 
+export type WalkTiming = 'upcoming' | 'today' | 'done';
+
 export interface OwnerWalk {
   booking: Booking;
   walk: Walk;
   dogs: string;
   checkIn: CheckIn | null;
+  timing: WalkTiming;
 }
 
 export interface MonthLine {
@@ -105,10 +108,8 @@ export interface MonthLine {
   dogs: string;
   price: number;
   late: boolean;
-  /** Still to come, and today's slot has not started. A late cancel wins the tag. */
-  upcoming: boolean;
-  /** Today's slot has already ended. */
-  done: boolean;
+  /** One clock for My walks and the month list. Late cancel still wins the tag. */
+  timing: WalkTiming;
 }
 
 export interface MonthStatement {
@@ -303,6 +304,23 @@ const SLOT_HOURS: Record<Slot, { start: number; end: number }> = {
   '15-17': { start: 15, end: 17 },
 };
 
+/**
+ * Upcoming, still today, or finished.
+ * Today stays 'today' until the slot has ended or the walker has checked out.
+ */
+export function walkTiming(
+  walk: { date: string; slot: Slot },
+  now: Date,
+  checkIn?: { endedAt: string | null } | null,
+): WalkTiming {
+  const today = osloIsoDate(now);
+  if (walk.date > today) return 'upcoming';
+  if (walk.date < today) return 'done';
+  if (checkIn?.endedAt) return 'done';
+  if (slotPhase(walk.slot, walk.date, now) === 'ended') return 'done';
+  return 'today';
+}
+
 /** Where `now` falls inside this slot on `day`. Other days are still open. */
 export function slotPhase(slot: Slot, day: string, now: Date): 'open' | 'started' | 'ended' {
   if (day !== osloIsoDate(now)) return 'open';
@@ -409,8 +427,10 @@ export function previewBooking(data: PawPathData, ownerId: string, draft: BookDr
     return [
       {
         ...assessed,
+        text: started ? dotJoin(label, 'started') : assessed.text,
         disabled: assessed.disabled || started,
         timeNote,
+        reasons: started ? unique([timeNote as string, ...assessed.reasons]) : assessed.reasons,
       },
     ];
   });
@@ -504,20 +524,23 @@ export function cancelWalk(data: PawPathData, bookingId: string, now: Date): Paw
   };
 }
 
-export function ownerWalks(data: PawPathData, ownerId: string, today: string): { upcoming: OwnerWalk[]; past: OwnerWalk[] } {
+export function ownerWalks(data: PawPathData, ownerId: string, now: Date): { upcoming: OwnerWalk[]; past: OwnerWalk[] } {
   const upcoming: OwnerWalk[] = [];
   const past: OwnerWalk[] = [];
   for (const booking of data.bookings) {
     if (booking.ownerId !== ownerId || booking.status !== 'booked') continue;
     const walk = data.walks.find((item) => item.id === booking.walkId);
     if (!walk) continue;
+    const checkIn = data.checkIns.find((item) => item.walkId === walk.id) ?? null;
+    const timing = walkTiming(walk, now, checkIn);
     const item: OwnerWalk = {
       booking,
       walk,
       dogs: dogNames(data, booking.dogIds),
-      checkIn: data.checkIns.find((checkIn) => checkIn.walkId === walk.id) ?? null,
+      checkIn,
+      timing,
     };
-    if (walk.date < today) past.push(item);
+    if (timing === 'done') past.push(item);
     else upcoming.push(item);
   }
   const byStart = (a: OwnerWalk, b: OwnerWalk) =>
@@ -544,9 +567,8 @@ export function monthStatement(
     const when = parseIsoDate(walk.date);
     if (when.year !== year || when.month !== month) continue;
     const late = booking.status === 'late_cancel';
-    const phase = now ? slotPhase(walk.slot, walk.date, now) : 'open';
-    const upcoming = !late && (walk.date > today || (walk.date === today && phase === 'open'));
-    const done = !late && walk.date === today && phase === 'ended';
+    const checkIn = data.checkIns.find((item) => item.walkId === walk.id) ?? null;
+    const timing = now ? walkTiming(walk, now, checkIn) : walk.date > today ? 'upcoming' : walk.date < today ? 'done' : 'today';
     lines.push({
       id: booking.id,
       date: walk.date,
@@ -555,17 +577,17 @@ export function monthStatement(
       dogs: dogNames(data, booking.dogIds),
       price: amountOwed(booking),
       late,
-      upcoming,
-      done,
+      timing,
     });
   }
   lines.sort((a, b) => a.date.localeCompare(b.date) || SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot));
   const walkCount = lines.filter((line) => !line.late).length;
   const lateCount = lines.filter((line) => line.late).length;
   const label = monthLabel(year, month);
-  const parts = [label, `${walkCount} ${walkCount === 1 ? 'walk' : 'walks'}`];
-  if (lateCount > 0) parts.push(`${lateCount} late ${lateCount === 1 ? 'cancel' : 'cancels'}`);
-  parts.push(formatKr(total));
+  const walks = `${walkCount} ${walkCount === 1 ? 'walk' : 'walks'}`;
+  const counts =
+    lateCount > 0 ? `${walks} + ${lateCount} late ${lateCount === 1 ? 'cancel' : 'cancels'}` : walks;
+  const parts = [label, counts, formatKr(total)];
   return {
     year,
     month,

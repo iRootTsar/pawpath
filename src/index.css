@@ -473,6 +473,27 @@ img {
   color: var(--m);
 }
 
+.tag-today {
+  background: var(--yl);
+  color: var(--gd);
+}
+
+.card-fresh {
+  background: var(--yl);
+  box-shadow: 0 0 0 3px var(--y);
+}
+
+.booked-banner {
+  margin-top: 12px;
+  background: var(--green-tint);
+  color: var(--gd);
+  border: 1px solid var(--g);
+  border-radius: 12px;
+  padding: 12px;
+  font-weight: 800;
+  text-align: center;
+}
+
 .tag-done {
   background: var(--green-tint);
   color: var(--gd);

@@ -1,22 +1,38 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { emptyDraft, previewBooking, type BookDraft, type BookInput, type LengthId } from '../booking';
-import { dayChoiceLabel, dayOfMonth, weekdayShort } from '../format';
+import { dayChoiceLabel, dayOfMonth, dotJoin, formatSlot, formatWalkDay, weekdayShort } from '../format';
 import type { PawPathData, Slot } from '../types';
+
+const BOOKING_PAUSE_MS = 160;
+const CONFIRM_PAUSE_MS = 420;
 
 export function BookScreen({
   data,
   ownerId,
   now,
   onBooked,
+  onConfirmed,
 }: {
   data: PawPathData;
   ownerId: string;
   now: () => Date;
-  onBooked: (input: BookInput) => void;
+  onBooked: (input: BookInput) => string | null;
+  onConfirmed: (bookingId: string, message: string) => void;
 }) {
   const [draft, setDraft] = useState<BookDraft>(emptyDraft);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const lock = useRef(false);
+  const timers = useRef<number[]>([]);
   const preview = previewBooking(data, ownerId, draft, now());
   const dogs = data.dogs.filter((dog) => dog.ownerId === ownerId);
+
+  useEffect(() => {
+    const pending = timers.current;
+    return () => {
+      for (const id of pending) window.clearTimeout(id);
+    };
+  }, []);
 
   function reconcile(next: BookDraft): BookDraft {
     if (!next.length) return next;
@@ -39,14 +55,34 @@ export function BookScreen({
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!preview.canBook || !draft.date || !draft.length || !draft.slot) return;
-    onBooked({
+    if (lock.current || !preview.canBook || !draft.date || !draft.length || !draft.slot) return;
+    lock.current = true;
+    setBusy(true);
+    const input: BookInput = {
       ownerId,
       dogIds: draft.dogIds,
       date: draft.date,
       length: draft.length,
       slot: draft.slot,
-    });
+    };
+    const message = `Booked! ${dotJoin(formatWalkDay(input.date), formatSlot(input.slot))}`;
+    timers.current.push(
+      window.setTimeout(() => {
+        const bookingId = onBooked(input);
+        if (!bookingId) {
+          lock.current = false;
+          setBusy(false);
+          return;
+        }
+        setDraft({ dogIds: [], date: null, length: null, slot: null });
+        setNotice(message);
+        timers.current.push(
+          window.setTimeout(() => {
+            onConfirmed(bookingId, message);
+          }, CONFIRM_PAUSE_MS),
+        );
+      }, BOOKING_PAUSE_MS),
+    );
   }
 
   return (
@@ -158,22 +194,6 @@ export function BookScreen({
             </label>
           ))}
         </div>
-        {preview.slots.map((slot) =>
-          slot.timeNote ? (
-            <p key={slot.slot} className="slot-note">
-              {slot.timeNote}
-            </p>
-          ) : null,
-        )}
-        {preview.slots
-          .filter((slot) => slot.disabled && slot.slot !== draft.slot)
-          .flatMap((slot) => slot.reasons)
-          .filter((reason, index, all) => all.indexOf(reason) === index)
-          .map((reason) => (
-            <p key={reason} className="slot-note">
-              {reason}
-            </p>
-          ))}
       </div>
 
       {preview.reasons.length > 0 ? (
@@ -190,13 +210,19 @@ export function BookScreen({
         </p>
       ) : null}
 
+      {notice ? (
+        <p className="booked-banner" role="status">
+          {notice}
+        </p>
+      ) : null}
+
       <button
         className="btn"
         type="submit"
-        disabled={!preview.canBook}
+        disabled={!preview.canBook || busy}
         aria-describedby={preview.showCancellationNote ? 'cancel-policy' : undefined}
       >
-        {preview.buttonLabel}
+        {busy ? 'Booking…' : preview.buttonLabel}
       </button>
       {preview.showCancellationNote ? (
         <p id="cancel-policy" className="helper">

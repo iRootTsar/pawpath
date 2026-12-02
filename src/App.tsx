@@ -101,15 +101,16 @@ export function App({ now, store }: AppProps = {}) {
     setData(next);
   }
 
-  function book(input: BookInput): boolean {
+  function book(input: BookInput): string | null {
     const fresh = readFresh();
+    const known = new Set(fresh.bookings.map((item) => item.id));
     const result = bookWalk(fresh, input);
     if (!result.ok) {
       setData(fresh);
-      return false;
+      return null;
     }
     save(result.data);
-    return true;
+    return result.data.bookings.find((item) => !known.has(item.id))?.id ?? null;
   }
 
   function resetDemo() {

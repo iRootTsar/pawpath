@@ -5,6 +5,7 @@ export function WalksScreen({
   upcoming,
   past,
   statement,
+  highlightId,
   onBook,
   onCancel,
   onOpenMonth,
@@ -12,6 +13,7 @@ export function WalksScreen({
   upcoming: OwnerWalk[];
   past: OwnerWalk[];
   statement: MonthStatement;
+  highlightId?: string | null;
   onBook: () => void;
   onCancel: (bookingId: string) => void;
   onOpenMonth: () => void;
@@ -28,14 +30,18 @@ export function WalksScreen({
         </div>
       ) : (
         upcoming.map((item) => (
-          <article key={item.booking.id} className="card" aria-label={cardLabel(item)}>
+          <article
+            key={item.booking.id}
+            className={item.booking.id === highlightId ? 'card card-fresh' : 'card'}
+            aria-label={cardLabel(item)}
+          >
             <h2>{dotJoin(formatWalkDay(item.walk.date), formatSlot(item.walk.slot))}</h2>
             <p className="muted">
               {describeLength(item.walk)} · {item.dogs}
             </p>
             <p className="muted">{walkerLine(item.walk.walkerName)}</p>
             <div className="card-row">
-              <span className="tag tag-g">Confirmed</span>
+              {item.timing === 'today' ? <span className="tag tag-today">Today</span> : <span className="tag tag-g">Confirmed</span>}
               <button type="button" className="cancel" onClick={() => onCancel(item.booking.id)}>
                 Cancel
               </button>
@@ -48,7 +54,11 @@ export function WalksScreen({
       {past.map((item) => {
         const credit = photoCredit(item.walk.walkerName);
         return (
-          <article key={item.booking.id} className="card" aria-label={cardLabel(item)}>
+          <article
+            key={item.booking.id}
+            className={item.booking.id === highlightId ? 'card card-fresh' : 'card'}
+            aria-label={cardLabel(item)}
+          >
             <div className="card-row">
               <h2>{dotJoin(formatWalkDay(item.walk.date), formatSlot(item.walk.slot))}</h2>
               <span className="tag tag-g">Walked ✓</span>

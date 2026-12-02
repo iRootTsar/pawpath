@@ -1,4 +1,4 @@
-import { nextWeekdays, previousWeekdays } from './format';
+import { nextWeekdays, osloClock, osloIsoDate, previousWeekdays } from './format';
 import {
   GROUP_WALK_MAX_DOGS,
   bookingViolations,
@@ -26,11 +26,12 @@ import type {
  * Demo data is built from a clock, in Europe/Oslo.
  * The ten weekdays before today are finished walks. The next five weekdays,
  * the same ones the day picker offers, are still to come.
- * A finished walk stays `booked` so it is still owed, and its check-in has an end time.
+ * A finished walk stays `booked` so it is still owed. Its check-in has a photo, times, and a note.
+ * A note names dogs only when every dog on that walk belongs to the same owner.
  * Freya and Storm are the two solo-only dogs.
  */
 
-export const SEED_VERSION = 4;
+export const SEED_VERSION = 5;
 
 export const admin: Admin = {
   id: 'admin_ingrid',
@@ -409,6 +410,13 @@ function addPlans(
   });
 }
 
+function slotHasEnded(slot: Slot, day: string, now: Date): boolean {
+  if (day !== osloIsoDate(now)) return false;
+  const { hour, minute } = osloClock(now);
+  const end = slot === '8-10' ? 10 : slot === '11-13' ? 13 : 17;
+  return hour * 60 + minute >= end * 60;
+}
+
 function checkTimes(date: string, slot: Slot, duration: DurationMin): { startedAt: string; endedAt: string } {
   const [hour, minute] = slot === '8-10' ? [8, 6] : slot === '11-13' ? [11, 4] : [15, 5];
   const end = hour * 60 + minute + (duration === 60 ? 62 : 34);
@@ -418,13 +426,50 @@ function checkTimes(date: string, slot: Slot, duration: DurationMin): { startedA
   };
 }
 
-function placeholderPhoto(caption: string, sunX: number): string {
+const CALM_NOTES = [
+  'A calm loop and plenty of sniffs.',
+  'Soft weather and an easy pace all the way.',
+  'The park was quiet and everyone came home happy.',
+  'A steady trot, then a long drink of water.',
+];
+
+const OWN_NOTES = [
+  'kept a steady pace.',
+  'had a quiet loop and plenty of sniffs.',
+  'enjoyed the long way round the park.',
+  'stayed close and came home tired.',
+];
+
+function nameList(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? '';
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+function walkNote(names: string[], variant: number): string {
+  if (names.length === 0) return CALM_NOTES[variant % CALM_NOTES.length];
+  return `${nameList(names)} ${OWN_NOTES[variant % OWN_NOTES.length]}`;
+}
+
+/** A few built-in dog drawings. No names, and no network URLs. */
+function dogIllustration(variant: number): string {
+  const coats = ['#e7c07a', '#f4f1ea', '#6b4f3a', '#d08a2a', '#b9c4ce'];
+  const coat = coats[variant % coats.length];
+  const shift = (variant % 5) * 14;
+  const ears =
+    variant % 2 === 0
+      ? `<ellipse cx="${46 + shift}" cy="58" rx="8" ry="14" fill="${coat}"/><ellipse cx="${78 + shift}" cy="58" rx="8" ry="14" fill="${coat}"/>`
+      : `<path d="M${40 + shift} 62 L${48 + shift} 40 L${58 + shift} 62 Z" fill="${coat}"/><path d="M${66 + shift} 62 L${76 + shift} 40 L${84 + shift} 62 Z" fill="${coat}"/>`;
   const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="96" viewBox="0 0 160 96">` +
-    `<rect width="160" height="96" fill="#1E5C33"/>` +
-    `<circle cx="${sunX}" cy="26" r="12" fill="#FFC51C"/>` +
-    `<path d="M0 72 L36 48 L68 64 L108 40 L160 70 L160 96 L0 96 Z" fill="#164626"/>` +
-    `<text x="10" y="90" fill="#ffffff" font-size="12" font-family="Nunito,sans-serif">${caption}</text>` +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180">` +
+    `<rect width="320" height="180" fill="#e7f2ea"/>` +
+    `<circle cx="${250 - shift}" cy="36" r="16" fill="#FFC51C"/>` +
+    `<rect y="128" width="320" height="52" fill="#1E5C33"/>` +
+    ears +
+    `<ellipse cx="${62 + shift}" cy="96" rx="28" ry="22" fill="${coat}"/>` +
+    `<ellipse cx="${118 + shift}" cy="108" rx="46" ry="26" fill="${coat}"/>` +
+    `<circle cx="${54 + shift}" cy="92" r="3" fill="#1e2a22"/>` +
+    `<ellipse cx="${42 + shift}" cy="98" rx="6" ry="4" fill="#c47b6a"/>` +
     `</svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
@@ -441,42 +486,70 @@ export function buildDemoData(now: Date = new Date()): PawPathData {
   upcoming.forEach((date, index) => addPlans(date, index, UPCOMING[index], walks, bookings, false));
 
   for (const walk of walks) {
-    if (!past.includes(walk.date)) continue;
-    if (!bookings.some((booking) => booking.walkId === walk.id && booking.status === 'booked')) continue;
+    const finished = past.includes(walk.date) || slotHasEnded(walk.slot, walk.date, now);
+    if (!finished) continue;
+    const seats = bookings.filter((booking) => booking.walkId === walk.id && booking.status === 'booked');
+    if (seats.length === 0) continue;
     const times = checkTimes(walk.date, walk.slot, walk.duration);
+    const ownersOnWalk = new Set(bookings.filter((booking) => booking.walkId === walk.id).map((booking) => booking.ownerId));
+    const names =
+      ownersOnWalk.size === 1
+        ? seats.flatMap((seat) => seat.dogIds).map((id) => dogs.find((dog) => dog.id === id)?.name ?? '')
+        : [];
+    const variant = [...walk.id].reduce((total, char) => total + char.charCodeAt(0), 0);
     checkIns.push({
-      id: `check_${walk.date}_${slotCode[walk.slot]}`,
+      id: `check_${walk.id}`,
       walkId: walk.id,
       startedAt: times.startedAt,
       endedAt: times.endedAt,
-      photo: null,
-      note: 'A calm loop and plenty of sniffs.',
+      photo: dogIllustration(variant),
+      note: walkNote(
+        names.filter((name) => name.length > 0),
+        variant,
+      ),
     });
   }
-
-  const illustrated = walks
-    .filter(
-      (walk) =>
-        past.includes(walk.date) &&
-        bookings.some((booking) => booking.walkId === walk.id && booking.status === 'booked' && booking.dogIds.includes('dog_luna')),
-    )
-    .sort((a, b) => b.date.localeCompare(a.date) || a.slot.localeCompare(b.slot));
-  const captions = [
-    { caption: 'Park', sun: 124, note: 'Luna and Tassen kept a steady pace. Balder found every puddle.' },
-    { caption: 'Loop', sun: 28, note: 'Luna had a quiet loop and plenty of sniffs.' },
-  ];
-  illustrated.slice(0, 2).forEach((walk, index) => {
-    const checkIn = checkIns.find((item) => item.walkId === walk.id);
-    const caption = captions[index];
-    if (!checkIn || !caption) return;
-    checkIn.photo = placeholderPhoto(caption.caption, caption.sun);
-    checkIn.note = caption.note;
-  });
 
   return { admin, owners, dogs, walkers, walks, bookings, checkIns };
 }
 
 export const demoData: PawPathData = buildDemoData();
+
+function decoded(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/** Bookings, check-in notes, and photos that name a dog from a different owner. */
+export function foreignDogMentions(data: PawPathData): string[] {
+  const problems: string[] = [];
+  for (const owner of data.owners) {
+    const others = data.dogs.filter((dog) => dog.ownerId !== owner.id);
+    for (const booking of data.bookings.filter((item) => item.ownerId === owner.id)) {
+      for (const dogId of booking.dogIds) {
+        const dog = data.dogs.find((item) => item.id === dogId);
+        if (!dog || dog.ownerId !== owner.id) {
+          problems.push(`${booking.id} includes ${dog?.name ?? dogId}, who is not ${owner.name}'s dog.`);
+        }
+      }
+      const checkIn = data.checkIns.find((item) => item.walkId === booking.walkId);
+      const ownNotes = data.dogs
+        .filter((dog) => booking.dogIds.includes(dog.id))
+        .map((dog) => dog.note ?? '')
+        .join('\n');
+      const text = decoded([checkIn?.note ?? '', checkIn?.photo ?? '', ownNotes].join('\n')).toLowerCase();
+      for (const other of others) {
+        if (text.includes(other.name.toLowerCase())) {
+          problems.push(`${owner.name}'s booking ${booking.id} mentions ${other.name}.`);
+        }
+      }
+    }
+  }
+  return problems;
+}
 
 /** Human-readable problems. An empty list means this clock's demo obeys the rules. */
 export function auditDemoData(data: PawPathData, now: Date): string[] {
@@ -588,20 +661,25 @@ export function auditDemoData(data: PawPathData, now: Date): string[] {
     }
   }
 
-  const illustrated = data.checkIns.filter((checkIn) => checkIn.photo && checkIn.note.trim() && checkIn.endedAt);
-  if (illustrated.length < 2) problems.push(`Expected at least 2 illustrated check-ins, found ${illustrated.length}.`);
-  for (const walk of data.walks.filter((item) => past.includes(item.date))) {
+  for (const walk of data.walks.filter((item) => past.includes(item.date) || slotHasEnded(item.slot, item.date, now))) {
     const walked = data.bookings.some((booking) => booking.walkId === walk.id && booking.status === 'booked');
     if (!walked) continue;
     const checkIn = data.checkIns.find((item) => item.walkId === walk.id);
     if (!checkIn?.endedAt || !checkIn.startedAt || !checkIn.note.trim()) {
       problems.push(`${walk.id} is missing a finished check-in.`);
+    } else if (!checkIn.photo?.startsWith('data:image/')) {
+      problems.push(`${walk.id} is missing a built-in photo.`);
+    } else if (/^https?:/i.test(checkIn.photo)) {
+      problems.push(`${walk.id} photo is an external URL.`);
     }
   }
+  problems.push(...foreignDogMentions(data));
   for (const checkIn of data.checkIns) {
     const walk = data.walks.find((item) => item.id === checkIn.walkId);
     if (!walk) problems.push(`${checkIn.id} points at a missing walk.`);
-    else if (!past.includes(walk.date)) problems.push(`${checkIn.id} is on a walk that has not happened.`);
+    else if (!past.includes(walk.date) && !slotHasEnded(walk.slot, walk.date, now)) {
+      problems.push(`${checkIn.id} is on a walk that has not happened.`);
+    }
   }
 
   return problems;
