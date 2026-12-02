@@ -16,13 +16,16 @@ describe('seed data', () => {
     expect(demoData.checkIns).toEqual([]);
   });
 
-  it('quotes a multi-dog booking as the unit price times the dogs', () => {
+  it('quotes a multi-dog booking with 100 NOK off each extra dog', () => {
     const astrid = bookings.find((booking) => booking.id === 'book_mon_astrid');
     const liv = bookings.find((booking) => booking.id === 'book_wed_liv');
+    const erik = bookings.find((booking) => booking.id === 'book_fri_erik');
     expect(astrid?.dogIds).toHaveLength(2);
-    expect(astrid?.price).toBe(PRICE_NOK.group60 * 2);
+    expect(astrid?.price).toBe(498);
     expect(liv?.dogIds).toHaveLength(2);
-    expect(liv?.price).toBe(PRICE_NOK.group30 * 2);
+    expect(liv?.price).toBe(298);
+    expect(erik?.dogIds).toHaveLength(2);
+    expect(erik?.price).toBe(498);
   });
 
   it('keeps the quote on a free cancel and still owes the late-cancel price', () => {
@@ -41,7 +44,7 @@ describe('seed data', () => {
       monthlyAmountOwed(ownerId, 2026, month, bookings, walks);
 
     // Monday 30 November is the only November walking day in the seed.
-    expect(owed('owner_astrid', 11)).toBe(598);
+    expect(owed('owner_astrid', 11)).toBe(498);
     expect(owed('owner_erik', 11)).toBe(299);
     expect(owed('owner_marte', 11)).toBe(349);
     expect(owed('owner_liv', 11)).toBe(199);
@@ -51,10 +54,10 @@ describe('seed data', () => {
     expect(owed('owner_hanna', 11)).toBe(0);
 
     // December: booked walks + Liv's late cancel. Erik's Thursday cancel is 0.
-    expect(owed('owner_astrid', 12)).toBe(996);
-    expect(owed('owner_erik', 12)).toBe(1096);
+    expect(owed('owner_astrid', 12)).toBe(896);
+    expect(owed('owner_erik', 12)).toBe(996);
     expect(owed('owner_marte', 12)).toBe(947);
-    expect(owed('owner_liv', 12)).toBe(1195);
+    expect(owed('owner_liv', 12)).toBe(1095);
     expect(owed('owner_hanna', 12)).toBe(1047);
     expect(owed('owner_thomas', 12)).toBe(697);
     expect(owed('owner_ole', 12)).toBe(797);
@@ -63,7 +66,7 @@ describe('seed data', () => {
     const owners = demoData.owners.map((owner) => owner.id);
     const november = owners.reduce((sum, id) => sum + owed(id, 11), 0);
     const december = owners.reduce((sum, id) => sum + owed(id, 12), 0);
-    expect(november).toBe(2042);
-    expect(december).toBe(7472);
+    expect(november).toBe(1942);
+    expect(december).toBe(7172);
   });
 });

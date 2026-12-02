@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { demoData } from './seed';
+import { SEED_VERSION, demoData } from './seed';
 import { STORAGE_KEY, loadState, type KeyValueStore } from './storage';
 
 function memoryStore(initial?: string): KeyValueStore & { raw(): string | null } {
@@ -21,7 +21,7 @@ describe('local demo data', () => {
     expect(first.admin.name).toBe('Ingrid Haugen');
     expect(first.owners).toHaveLength(demoData.owners.length);
     expect(first.dogs).toHaveLength(12);
-    expect(store.raw()).toContain('"seedVersion":1');
+    expect(store.raw()).toContain(`"seedVersion":${SEED_VERSION}`);
 
     first.owners.push({
       id: 'owner_extra',
@@ -41,6 +41,6 @@ describe('local demo data', () => {
     const stale = memoryStore(JSON.stringify({ seedVersion: 0, data: demoData }));
     const loaded = loadState(stale);
     expect(loaded.walks).toHaveLength(demoData.walks.length);
-    expect(JSON.parse(stale.raw() ?? '{}').seedVersion).toBe(1);
+    expect(JSON.parse(stale.raw() ?? '{}').seedVersion).toBe(SEED_VERSION);
   });
 });

@@ -3,12 +3,15 @@ import type { Booking, Dog, Slot, Walk, WalkType } from './types';
 /**
  * Booking rules for Fjord Paws.
  *
- * Price is per dog. `Booking.price` is the quoted total for that booking
- * (unit price × dogs) and stays as quoted after a cancellation.
+ * The first dog on an owner's first active booking for a walk pays the
+ * unit price. Each further dog on that booking, and every dog on a later
+ * booking for the same walk, is EXTRA_DOG_DISCOUNT_NOK less.
+ * `Booking.price` is that total, stored when the booking is created.
+ * Cancelling another booking does not reprice this one.
  *
- *   group, 30 min → PRICE_NOK.group30 each dog
- *   group, 60 min → PRICE_NOK.group60 each dog
- *   solo,  60 min → PRICE_NOK.solo60  each dog
+ *   group, 30 min → PRICE_NOK.group30 for the first dog
+ *   group, 60 min → PRICE_NOK.group60 for the first dog
+ *   solo,  60 min → PRICE_NOK.solo60  (one dog, so no extra-dog discount)
  *
  * Solo walks are 60 minutes only, and they hold exactly one dog.
  * A single dog on a group walk still pays the group rate.
@@ -27,13 +30,16 @@ export const SLOTS = ['8-10', '11-13', '15-17'] as const satisfies readonly Slot
 export const GROUP_WALK_MAX_DOGS = 4;
 
 export const PRICE_NOK = {
-  /** Group walk, 30 minutes, per dog. */
+  /** First dog on a 30-minute group walk. */
   group30: 199,
-  /** Group walk, 60 minutes, per dog. */
+  /** First dog on a 60-minute group walk. */
   group60: 299,
-  /** Solo walk, 60 minutes, per dog. Solo walks are only offered at 60 minutes. */
+  /** Solo walk, 60 minutes, one dog. Solo walks are only offered at 60 minutes. */
   solo60: 349,
 } as const;
+
+/** Flat discount for each dog after the first on that owner's walk. */
+export const EXTRA_DOG_DISCOUNT_NOK = 100;
 
 export const CANCEL_TIME_ZONE = 'Europe/Oslo';
 export const CANCEL_DEADLINE_HOUR = 20;
@@ -161,7 +167,7 @@ export function applyCancellation(booking: Booking, walkDate: string, cancelledA
   return { ...booking, status: classifyCancellation(walkDate, cancelledAt) };
 }
 
-/** NOK charged for one dog on this walk. */
+/** NOK for the first dog on this walk. */
 export function unitPriceNok(walk: Pick<Walk, 'type' | 'duration'>): number {
   if (walk.type === 'solo') {
     if (walk.duration !== 60) throw new Error('Solo walks are 60 minutes.');
@@ -172,8 +178,37 @@ export function unitPriceNok(walk: Pick<Walk, 'type' | 'duration'>): number {
   throw new Error(`Unknown walk duration: ${String(walk.duration)}`);
 }
 
-/** Quoted total for one booking. Price is per dog. */
-export function quoteBookingPrice(walk: Pick<Walk, 'type' | 'duration'>, dogCount: number): number {
+/** NOK for a dog who is not the full-price dog on this owner's walk. */
+export function extraDogPriceNok(walk: Pick<Walk, 'type' | 'duration'>): number {
+  const price = unitPriceNok(walk) - EXTRA_DOG_DISCOUNT_NOK;
+  if (price < 0) throw new Error('Extra-dog discount is larger than the unit price.');
+  return price;
+}
+
+/**
+ * True when this owner already has a `booked` row on this walk.
+ * `cancelled` and `late_cancel` do not count, so a new booking can pay full price again.
+ */
+export function ownerHasActiveBookingOnWalk(
+  ownerId: string,
+  walkId: string,
+  bookings: readonly Booking[],
+): boolean {
+  return bookings.some(
+    (booking) => booking.ownerId === ownerId && booking.walkId === walkId && booking.status === 'booked',
+  );
+}
+
+/**
+ * Quoted total for one booking.
+ * The first dog pays `unitPriceNok` unless `ownerAlreadyBookedOnWalk` is set,
+ * in which case every dog on this booking pays `extraDogPriceNok`.
+ */
+export function quoteBookingPrice(
+  walk: Pick<Walk, 'type' | 'duration'>,
+  dogCount: number,
+  ownerAlreadyBookedOnWalk = false,
+): number {
   if (!Number.isInteger(dogCount) || dogCount < 1) {
     throw new Error('A booking needs at least one dog.');
   }
@@ -183,7 +218,9 @@ export function quoteBookingPrice(walk: Pick<Walk, 'type' | 'duration'>, dogCoun
   if (walk.type === 'group' && dogCount > GROUP_WALK_MAX_DOGS) {
     throw new Error(`A group booking can include at most ${GROUP_WALK_MAX_DOGS} dogs.`);
   }
-  return unitPriceNok(walk) * dogCount;
+  const fullPriceDogs = ownerAlreadyBookedOnWalk ? 0 : 1;
+  const extraDogs = dogCount - fullPriceDogs;
+  return fullPriceDogs * unitPriceNok(walk) + extraDogs * extraDogPriceNok(walk);
 }
 
 /** Dogs that still take a seat. Cancelled and late-cancelled bookings do not. */

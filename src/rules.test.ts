@@ -3,6 +3,7 @@ import type { Booking, Dog, Walk } from './types';
 import {
   CANCEL_DEADLINE_HOUR,
   CANCEL_TIME_ZONE,
+  EXTRA_DOG_DISCOUNT_NOK,
   GROUP_WALK_MAX_DOGS,
   PRICE_NOK,
   SLOTS,
@@ -14,11 +15,13 @@ import {
   conflictingWalkIds,
   dogAllowedOnWalk,
   dogsBelongToOwner,
+  extraDogPriceNok,
   freeCancelDeadline,
   isValidSlot,
   isValidWalkWhen,
   isWeekday,
   monthlyAmountOwed,
+  ownerHasActiveBookingOnWalk,
   previousIsoDate,
   quoteBookingPrice,
   unitPriceNok,
@@ -122,21 +125,67 @@ describe('weekday slots', () => {
 describe('prices', () => {
   it('keeps the Fjord Paws rates in one config object', () => {
     expect(PRICE_NOK).toEqual({ group30: 199, group60: 299, solo60: 349 });
+    expect(EXTRA_DOG_DISCOUNT_NOK).toBe(100);
     expect(unitPriceNok({ type: 'group', duration: 30 })).toBe(PRICE_NOK.group30);
     expect(unitPriceNok({ type: 'group', duration: 60 })).toBe(PRICE_NOK.group60);
     expect(unitPriceNok({ type: 'solo', duration: 60 })).toBe(PRICE_NOK.solo60);
+    expect(extraDogPriceNok({ type: 'group', duration: 30 })).toBe(99);
+    expect(extraDogPriceNok({ type: 'group', duration: 60 })).toBe(199);
   });
 
-  it('charges per dog, so two dogs on a 60-minute group walk cost 598 NOK', () => {
-    expect(quoteBookingPrice({ type: 'group', duration: 60 }, 2)).toBe(598);
-    expect(quoteBookingPrice({ type: 'group', duration: 30 }, 1)).toBe(199);
-    expect(quoteBookingPrice({ type: 'group', duration: 30 }, 4)).toBe(796);
+  it('discounts each extra dog by 100 NOK on the same booking', () => {
+    expect(quoteBookingPrice({ type: 'group', duration: 60 }, 2)).toBe(498);
+    expect(quoteBookingPrice({ type: 'group', duration: 30 }, 2)).toBe(298);
+    expect(quoteBookingPrice({ type: 'group', duration: 60 }, 4)).toBe(896);
+    expect(quoteBookingPrice({ type: 'group', duration: 60 }, 4)).toBe(299 + 3 * 199);
     expect(quoteBookingPrice({ type: 'solo', duration: 60 }, 1)).toBe(349);
   });
 
   it('still uses the group rate when a group walk has only one dog', () => {
     expect(quoteBookingPrice({ type: 'group', duration: 60 }, 1)).toBe(299);
     expect(quoteBookingPrice({ type: 'group', duration: 30 }, 1)).toBe(199);
+  });
+
+  it('charges every dog on a second booking at the extra-dog rate', () => {
+    const group60 = { type: 'group' as const, duration: 60 as const };
+    const group30 = { type: 'group' as const, duration: 30 as const };
+    const first = booking({
+      id: 'first',
+      dogIds: [luna.id],
+      walkId: 'walk_group',
+      price: quoteBookingPrice(group60, 1),
+    });
+    expect(ownerHasActiveBookingOnWalk(astrid, 'walk_group', [first])).toBe(true);
+    expect(quoteBookingPrice(group60, 1, true)).toBe(199);
+    expect(quoteBookingPrice(group60, 2, true)).toBe(398);
+    expect(quoteBookingPrice(group30, 1, true)).toBe(99);
+    expect(quoteBookingPrice(group30, 2, true)).toBe(198);
+  });
+
+  it('gives the next booking a full-price dog once nothing is still booked', () => {
+    const cancelled = booking({
+      id: 'first',
+      dogIds: [luna.id],
+      walkId: 'walk_group',
+      status: 'cancelled',
+      price: 299,
+    });
+    const late = booking({
+      id: 'late',
+      dogIds: [tassen.id],
+      walkId: 'walk_group',
+      status: 'late_cancel',
+      price: 299,
+    });
+    const someoneElse = booking({
+      id: 'other',
+      ownerId: erik,
+      dogIds: ['dog_balder'],
+      walkId: 'walk_group',
+      price: 299,
+    });
+    expect(ownerHasActiveBookingOnWalk(astrid, 'walk_group', [cancelled, late, someoneElse])).toBe(false);
+    expect(quoteBookingPrice({ type: 'group', duration: 60 }, 1, false)).toBe(299);
   });
 
   it('does not offer a 30-minute solo walk', () => {
@@ -316,7 +365,7 @@ describe('one owner, several dogs', () => {
         bookings: [],
       }),
     ).toEqual([]);
-    expect(quoteBookingPrice(group, 2)).toBe(PRICE_NOK.group60 * 2);
+    expect(quoteBookingPrice(group, 2)).toBe(498);
   });
 
   it('rejects a dog that belongs to someone else', () => {
@@ -392,12 +441,44 @@ describe('cancellation deadline', () => {
   });
 
   it('owes the full quoted price on a late cancel', () => {
-    const original = booking({ id: 'book_1', dogIds: [luna.id, tassen.id], walkId: 'walk_1', price: 598 });
+    const quoted = quoteBookingPrice({ type: 'group', duration: 60 }, 2);
+    expect(quoted).toBe(498);
+    const original = booking({ id: 'book_1', dogIds: [luna.id, tassen.id], walkId: 'walk_1', price: quoted });
     const next = applyCancellation(original, '2026-12-03', new Date('2026-12-03T06:00:00Z'));
     expect(next.status).toBe('late_cancel');
-    expect(next.price).toBe(598);
-    expect(amountOwed(next)).toBe(598);
-    expect(amountOwed(original)).toBe(598);
+    expect(next.price).toBe(498);
+    expect(amountOwed(next)).toBe(498);
+    expect(amountOwed(original)).toBe(498);
+  });
+
+  it('leaves a later booking at its extra-dog snapshot when the full-price booking is cancelled', () => {
+    const group = walk({ id: 'walk_group', type: 'group', duration: 60 });
+    const first = booking({
+      id: 'first',
+      dogIds: [luna.id],
+      walkId: group.id,
+      price: quoteBookingPrice(group, 1, false),
+    });
+    const second = booking({
+      id: 'second',
+      dogIds: [tassen.id],
+      walkId: group.id,
+      price: quoteBookingPrice(group, 1, true),
+    });
+    expect(first.price).toBe(299);
+    expect(second.price).toBe(199);
+
+    const cancelled = applyCancellation(first, group.date, new Date('2026-12-01T12:00:00Z'));
+    expect(cancelled.status).toBe('cancelled');
+    expect(cancelled.price).toBe(299);
+    expect(amountOwed(cancelled)).toBe(0);
+    expect(second.price).toBe(199);
+    expect(amountOwed(second)).toBe(199);
+
+    const late = applyCancellation(first, group.date, new Date('2026-12-02T08:00:00Z'));
+    expect(late.status).toBe('late_cancel');
+    expect(late.price).toBe(299);
+    expect(amountOwed(late) + amountOwed(second)).toBe(498);
   });
 });
 
@@ -407,7 +488,7 @@ describe('monthly amount owed', () => {
   const walks = [november, december];
 
   const rows: Booking[] = [
-    booking({ id: 'book_nov', ownerId: astrid, dogIds: [luna.id, tassen.id], walkId: november.id, price: 598 }),
+    booking({ id: 'book_nov', ownerId: astrid, dogIds: [luna.id, tassen.id], walkId: november.id, price: 498 }),
     booking({ id: 'book_dec', ownerId: astrid, dogIds: [luna.id], walkId: december.id, price: 199 }),
     booking({
       id: 'book_late',
@@ -438,7 +519,7 @@ describe('monthly amount owed', () => {
   });
 
   it('uses the walk date, so 30 November stays in November', () => {
-    expect(monthlyAmountOwed(astrid, 2026, 11, rows, walks)).toBe(598);
+    expect(monthlyAmountOwed(astrid, 2026, 11, rows, walks)).toBe(498);
     expect(monthlyAmountOwed(astrid, 2026, 10, rows, walks)).toBe(0);
   });
 

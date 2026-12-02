@@ -62,9 +62,12 @@ export interface Booking {
   walkId: string;
   status: BookingStatus;
   /**
-   * Quoted total in NOK: unit price × number of dogs.
-   * Frozen when the booking is created. A free cancel does not rewrite it;
-   * the amount owed becomes 0 because the status is `cancelled`.
+   * Quoted total in NOK, frozen when the booking is created.
+   * The first dog pays the unit price. Each further dog is
+   * EXTRA_DOG_DISCOUNT_NOK less. A later booking on a walk this owner
+   * already has booked is discounted on every dog.
+   * Cancelling a different booking does not rewrite this snapshot.
+   * A free cancel owes 0 because the status is `cancelled`.
    */
   price: number;
 }

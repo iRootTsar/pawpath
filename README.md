@@ -34,17 +34,28 @@ Vitest runs the pure rules in `src/rules.ts`, checks that the demo week in `src/
 
 ## Prices and booking rules
 
-**Price is per dog.** A booking’s `price` is the unit price times how many of that owner’s dogs are on it. The quote is stored on the booking and is not rewritten later.
+**The first dog pays the list price. Each extra dog from the same owner on the same walk is 100 NOK less** (`EXTRA_DOG_DISCOUNT_NOK`). A booking’s `price` is that total, stored when the booking is created. Later changes to other bookings do not rewrite it.
 
-| Walk | NOK per dog |
-| --- | ---: |
-| Group, 30 minutes | 199 |
-| Group, 60 minutes | 299 |
-| Solo, 60 minutes | 349 |
+| Walk | First dog | Each extra dog |
+| --- | ---: | ---: |
+| Group, 30 minutes | 199 | 99 |
+| Group, 60 minutes | 299 | 199 |
+| Solo, 60 minutes | 349 | — |
 
-Change the numbers in `PRICE_NOK` in `src/rules.ts`. That object is the only price list. `src/rules.test.ts` records the current rates, and `src/seed.test.ts` records what the demo week owes, so those tests are updated in the same change. A group walk with one dog still costs the group rate. A solo walk is 60 minutes and exactly one dog, so that booking is 349 NOK. There is no 30-minute solo walk.
+A solo walk is 60 minutes and exactly one dog, so that booking is 349 NOK and the extra-dog discount does not come up. A group walk with one dog is still the group rate. Examples:
 
-Two of Astrid’s dogs on a 60-minute group walk are one booking at 299 × 2 = 598 NOK.
+- 60-minute group, 2 dogs on one booking: 299 + 199 = **498**
+- 30-minute group, 2 dogs on one booking: 199 + 99 = **298**
+- 60-minute group, 4 dogs on one booking: 299 + 3 × 199 = **896**
+- Solo, one dog: **349**
+
+If the owner already has a `booked` booking on that walk, a second booking has no full-price dog. Every dog on it is an extra dog. A `cancelled` or `late_cancel` row does not count, so a new booking made after those can pay full price for its first dog again.
+
+If the booking that held the full-price dog is cancelled later, the other booking keeps the price it was given. Fjord Paws does not move the full price onto the remaining dogs. A free cancel of the 299 booking leaves the extra dog at 199 owed. A late cancel still owes the stored 299, plus the stored 199.
+
+Change `PRICE_NOK` and `EXTRA_DOG_DISCOUNT_NOK` in `src/rules.ts`. Those are the only price settings. `src/rules.test.ts` records the current rates, and `src/seed.test.ts` records what the demo week owes, so those tests are updated in the same change.
+
+Two of Astrid’s dogs on a 60-minute group walk are one booking at 498 NOK. Liv’s two dogs on a 30-minute group walk are 298 NOK.
 
 Other rules, all in `src/rules.ts`:
 

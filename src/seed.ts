@@ -3,6 +3,7 @@ import {
   SLOTS,
   bookingViolations,
   isValidWalkWhen,
+  ownerHasActiveBookingOnWalk,
   quoteBookingPrice,
 } from './rules';
 import type {
@@ -21,12 +22,13 @@ import type {
 
 /**
  * Demo week for Fjord Paws: Monday 30 November 2026 through Friday 4 December 2026.
- * Prices are quoted with the same function the rules engine uses, per dog.
+ * The first dog on a booking pays full price. Each further dog is 100 NOK less.
+ * No owner has two bookings on the same walk, so nobody is already on the walk.
  * One free cancel (Erik, Thursday) and one late cancel (Liv, Friday) are included.
  * Freya and Storm are the two solo-only dogs.
  */
 
-export const SEED_VERSION = 1;
+export const SEED_VERSION = 2;
 
 export const admin: Admin = {
   id: 'admin_ingrid',
@@ -145,18 +147,26 @@ interface BookingDraft {
   status: BookingStatus;
 }
 
+const builtBookings: Booking[] = [];
+
 function book(draft: BookingDraft): Booking {
   const id = walkId(draft.date, draft.slot);
   const walk = walkById.get(id);
   if (!walk) throw new Error(`Unknown walk ${id}`);
-  return {
+  const row: Booking = {
     id: draft.id,
     ownerId: draft.ownerId,
     dogIds: draft.dogIds,
     walkId: id,
     status: draft.status,
-    price: quoteBookingPrice(walk, draft.dogIds.length),
+    price: quoteBookingPrice(
+      walk,
+      draft.dogIds.length,
+      ownerHasActiveBookingOnWalk(draft.ownerId, id, builtBookings),
+    ),
   };
+  builtBookings.push(row);
+  return row;
 }
 
 export const bookings: Booking[] = [
@@ -268,13 +278,18 @@ export function auditDemoData(data: PawPathData = demoData): string[] {
     problems.push('No booking puts several dogs on one walk.');
   }
 
-  for (const booking of data.bookings) {
+  data.bookings.forEach((booking, index) => {
     const walk = data.walks.find((item) => item.id === booking.walkId);
     if (!walk) {
       problems.push(`${booking.id} points at missing walk ${booking.walkId}.`);
-      continue;
+      return;
     }
-    const expected = quoteBookingPrice(walk, booking.dogIds.length);
+    const alreadyThere = ownerHasActiveBookingOnWalk(
+      booking.ownerId,
+      walk.id,
+      data.bookings.slice(0, index),
+    );
+    const expected = quoteBookingPrice(walk, booking.dogIds.length, alreadyThere);
     if (booking.price !== expected) problems.push(`${booking.id} price ${booking.price} should be ${expected}.`);
     const others = data.bookings.filter((item) => item.id !== booking.id);
     const violations = bookingViolations({
@@ -286,7 +301,7 @@ export function auditDemoData(data: PawPathData = demoData): string[] {
       bookings: others,
     });
     if (violations.length > 0) problems.push(`${booking.id}: ${violations.join(', ')}.`);
-  }
+  });
 
   for (const walk of data.walks) {
     const seated = data.bookings
