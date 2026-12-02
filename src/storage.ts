@@ -12,8 +12,10 @@ export interface KeyValueStore {
 interface PersistedState {
   seedVersion: number;
   data: PawPathData;
-  /** Oslo day the seed was built for, `YYYY-MM-DD`. Absent on older saves. */
+  /** Oslo day the seed was built for, `YYYY-MM-DD`. */
   anchor?: string;
+  /** True after a booking, cancel, assignment, check-in, or check-out. */
+  modified?: boolean;
 }
 
 function isPersisted(value: unknown): value is PersistedState {
@@ -70,36 +72,40 @@ export function loadDemoState(): PawPathData {
   }
 }
 
+/** Save a change and mark the demo modified so a later day does not wipe it. */
 export function saveState(data: PawPathData, store: KeyValueStore, anchor?: string): void {
   const previous = readRaw(store);
   const payload: PersistedState = {
     seedVersion: SEED_VERSION,
     data,
     anchor: anchor ?? previous?.anchor,
+    modified: true,
   };
   store.setItem(STORAGE_KEY, JSON.stringify(payload));
 }
 
-/** Replace whatever is stored with a seed built for `now`. */
+/** Replace whatever is stored with a fresh, unmodified seed for `now`. */
 export function reseedDemo(store: KeyValueStore, now: Date = new Date()): PawPathData {
   const fresh = buildDemoData(now);
-  saveState(fresh, store, osloIsoDate(now));
+  const payload: PersistedState = {
+    seedVersion: SEED_VERSION,
+    data: fresh,
+    anchor: osloIsoDate(now),
+    modified: false,
+  };
+  store.setItem(STORAGE_KEY, JSON.stringify(payload));
   return structuredClone(fresh);
 }
 
 /**
  * Use the saved demo when it was seeded for today's Oslo date.
  * Any other day, including a save with no anchor, is rebuilt for `now`.
+ * `modified` records that someone edited this copy; a new day still starts fresh.
  */
 export function loadDemoForToday(store: KeyValueStore, now: Date = new Date()): PawPathData {
   const today = osloIsoDate(now);
   const stored = readRaw(store);
-  if (
-    stored &&
-    stored.anchor === today &&
-    stored.seedVersion === SEED_VERSION &&
-    isPersisted(stored)
-  ) {
+  if (stored && stored.anchor === today && stored.seedVersion === SEED_VERSION && isPersisted(stored)) {
     return stored.data;
   }
   return reseedDemo(store, now);

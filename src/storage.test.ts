@@ -50,9 +50,10 @@ describe('local demo data', () => {
     const extra = { ...first.bookings[0], id: 'book_saved' };
     saveState({ ...first, bookings: [...first.bookings, extra] }, store);
     expect(loadState(store).bookings.some((booking) => booking.id === 'book_saved')).toBe(true);
+    expect(JSON.parse(store.raw() ?? '{}').modified).toBe(true);
   });
 
-  it('keeps a same-day edit and reseeds when the anchor is another day', () => {
+  it('keeps a same-day edit and a modified copy, and reseeds an untouched older day', () => {
     const store = memoryStore();
     const december = buildDemoData(new Date('2026-12-02T12:00:00.000Z'));
     saveState(december, store, '2026-12-02');
@@ -66,5 +67,6 @@ describe('local demo data', () => {
     expect(january.bookings.some((booking) => booking.id === 'book_saved')).toBe(false);
     expect(january.walks.some((walk) => walk.date.startsWith('2027-01'))).toBe(true);
     expect(JSON.parse(store.raw() ?? '{}').anchor).toBe('2027-01-13');
+    expect(JSON.parse(store.raw() ?? '{}').modified).toBe(false);
   });
 });

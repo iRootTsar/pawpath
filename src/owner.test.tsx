@@ -61,11 +61,12 @@ describe('app shell', () => {
     expect(walker).toHaveFocus();
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('radio', { name: 'Admin' })).toBeChecked();
-    expect(screen.getByRole('heading', { name: 'Admin' })).toBeInTheDocument();
-    expect(screen.getByText(/coming next/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Schedule' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /needs a walker/ })).toBeInTheDocument();
+    expect(screen.queryByText(/coming next/i)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('radio', { name: 'Walker' }));
-    expect(screen.getByRole('heading', { name: 'Walker' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Today' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Book a walk' })).not.toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'PawPath' })).toBeInTheDocument();
     expect(screen.getByRole('main')).toBeInTheDocument();
