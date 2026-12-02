@@ -1,0 +1,40 @@
+:root {
+  color-scheme: light;
+  --forest: #1b4332;
+  --forest-deep: #123024;
+  --sun: #f5c518;
+  --paper: #ffffff;
+  --ink: #1b4332;
+  --muted: #3d5c4e;
+  --line: #d7e3db;
+  font-family: "Avenir Next", "Segoe UI", "Trebuchet MS", sans-serif;
+  line-height: 1.45;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+button {
+  font: inherit;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
