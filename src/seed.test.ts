@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { nextWeekdays, osloIsoDate, previousWeekdays } from './format';
+import { nextWeekdays, osloClock, osloIsoDate, previousWeekdays } from './format';
 import { PRICE_NOK, amountOwed, quoteBookingPrice } from './rules';
-import { auditDemoData, buildDemoData, demoData } from './seed';
+import { auditDemoData, buildDemoData, demoData, foreignDogMentions } from './seed';
 
 const CLOCKS = [
   ['a weekday', new Date('2026-12-02T12:00:00.000Z'), '2026-12-02'],
@@ -58,7 +58,43 @@ describe('seed data', () => {
     });
     expect(astridUpcoming.length).toBeGreaterThan(0);
     expect(data.bookings.some((booking) => booking.status === 'late_cancel')).toBe(true);
-    expect(data.checkIns.filter((checkIn) => checkIn.photo && checkIn.note && checkIn.endedAt).length).toBeGreaterThanOrEqual(2);
+    const finished = data.walks.filter(
+      (walk) => past.includes(walk.date) && data.bookings.some((booking) => booking.walkId === walk.id && booking.status === 'booked'),
+    );
+    expect(finished.length).toBeGreaterThan(0);
+    expect(finished.every((walk) => data.checkIns.some((item) => item.walkId === walk.id && item.photo && item.note && item.endedAt))).toBe(true);
+  });
+
+  it('never mentions another owner’s dog in bookings, notes, or check-ins', () => {
+    for (const [, now] of CLOCKS) {
+      expect(foreignDogMentions(buildDemoData(now))).toEqual([]);
+    }
+  });
+
+  it('gives every finished walk a built-in photo, times, and a note', () => {
+    for (const [, now] of CLOCKS) {
+      const data = buildDemoData(now);
+      const past = new Set(previousWeekdays(now, 10));
+      const today = osloIsoDate(now);
+      const { hour, minute } = osloClock(now);
+      const mins = hour * 60 + minute;
+      const finished = data.bookings.filter((booking) => {
+        const walk = data.walks.find((item) => item.id === booking.walkId);
+        if (!walk || booking.status !== 'booked') return false;
+        const end = walk.slot === '8-10' ? 10 : walk.slot === '11-13' ? 13 : 17;
+        const endedToday = walk.date === today && mins >= end * 60;
+        return past.has(walk.date) || endedToday;
+      });
+      expect(finished.length).toBeGreaterThan(0);
+      for (const booking of finished) {
+        const checkIn = data.checkIns.find((item) => item.walkId === booking.walkId);
+        expect(checkIn?.startedAt).toEqual(expect.any(String));
+        expect(checkIn?.endedAt).toEqual(expect.any(String));
+        expect(checkIn?.note.trim().length).toBeGreaterThan(0);
+        expect(checkIn?.photo).toMatch(/^data:image\/svg\+xml/);
+        expect(checkIn?.photo).not.toMatch(/^https?:/i);
+      }
+    }
   });
 
   it('quotes a multi-dog booking with 100 NOK off each extra dog', () => {

@@ -27,7 +27,7 @@ export function OwnerApp({
   data: PawPathData;
   ownerId: string;
   now: () => Date;
-  onBook: (input: BookInput) => boolean;
+  onBook: (input: BookInput) => string | null;
   onRead: () => PawPathData;
   onSave: (data: PawPathData) => void;
   onSync: (data: PawPathData) => void;
@@ -38,9 +38,10 @@ export function OwnerApp({
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [cancelNotice, setCancelNotice] = useState<string | null>(null);
   const [monthOpen, setMonthOpen] = useState(false);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
   const calendar = osloCalendar(now());
   const statement = monthStatement(data, ownerId, calendar.year, calendar.month, calendar.iso, now());
-  const walks = ownerWalks(data, ownerId, calendar.iso);
+  const walks = ownerWalks(data, ownerId, now());
   const terms = cancelId ? cancellationTerms(data, cancelId, now()) : null;
   const title = tab === 'book' ? 'Book a walk' : tab === 'walks' ? 'My walks' : 'This month';
 
@@ -49,6 +50,12 @@ export function OwnerApp({
     const id = window.setTimeout(() => setToast(null), 3500);
     return () => window.clearTimeout(id);
   }, [toast]);
+
+  useEffect(() => {
+    if (!highlightId) return;
+    const id = window.setTimeout(() => setHighlightId(null), 2400);
+    return () => window.clearTimeout(id);
+  }, [highlightId]);
 
   useEffect(() => {
     const node = scroller.current;
@@ -69,10 +76,11 @@ export function OwnerApp({
             data={data}
             ownerId={ownerId}
             now={now}
-            onBooked={(input) => {
-              if (!onBook(input)) return;
+            onBooked={onBook}
+            onConfirmed={(bookingId, message) => {
+              setHighlightId(bookingId);
               setTab('walks');
-              setToast('Booked! See it in My walks');
+              setToast(message);
             }}
           />
         ) : null}
@@ -81,6 +89,7 @@ export function OwnerApp({
             upcoming={walks.upcoming}
             past={walks.past}
             statement={statement}
+            highlightId={highlightId}
             onBook={() => setTab('book')}
             onCancel={(id) => {
               setCancelNotice(null);

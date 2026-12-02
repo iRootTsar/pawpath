@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { App } from './App';
 import { VIOLATION_FALLBACK } from './booking';
-import { dotJoin, formatKr, formatSlot, osloCalendar } from './format';
+import { dotJoin, formatKr, formatSlot, formatWalkDay, osloCalendar } from './format';
 import { amountOwed, classifyCancellation, monthlyAmountOwed } from './rules';
 import { buildDemoData, demoData } from './seed';
 import { STORAGE_KEY, type KeyValueStore } from './storage';
@@ -94,20 +94,24 @@ describe('owner booking', () => {
     expect(screen.getByText('(100 kr off extra dog)')).toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: formatSlot('8-10') }));
     await user.click(screen.getByRole('button', { name: /Book 2 dogs · 498/ }));
+    expect(screen.getByRole('button', { name: 'Booking…' })).toBeDisabled();
 
-    expect(screen.getByRole('status')).toHaveTextContent('Booked! See it in My walks');
-    expect(screen.getByRole('heading', { name: 'My walks' })).toBeInTheDocument();
+    const bookedMessage = `Booked! ${dotJoin(formatWalkDay('2026-12-07'), formatSlot('8-10'))}`;
+    expect(await screen.findByText(bookedMessage)).toHaveClass('booked-banner');
+    expect(await screen.findByRole('heading', { name: 'My walks' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(bookedMessage);
     const booked = screen.getByRole('article', { name: /Mon 7 Dec/ });
+    expect(booked).toHaveClass('card-fresh');
     expect(within(booked).getByText('Walker to be assigned')).toBeInTheDocument();
     expect(within(booked).getByText('Confirmed')).toBeInTheDocument();
 
     expect(screen.getAllByText('Confirmed').length).toBeGreaterThan(1);
-    const illustrated = screen.getByText(/kept a steady pace/).closest('article');
+    const photos = screen.getAllByRole('img', { name: /Photo from / });
+    expect(photos.length).toBeGreaterThan(1);
+    const illustrated = photos[0].closest('article');
     expect(illustrated).toBeTruthy();
-    expect(within(illustrated as HTMLElement).getByRole('img', { name: /Photo from / })).toHaveAttribute(
-      'src',
-      expect.stringContaining('data:image'),
-    );
+    expect(photos[0]).toHaveAttribute('src', expect.stringContaining('data:image'));
+    expect(illustrated).not.toHaveTextContent('Balder');
     expect(within(illustrated as HTMLElement).getByText(/In \d{2}:\d{2}/)).toBeInTheDocument();
     expect(within(illustrated as HTMLElement).getByText('Walked ✓')).toBeInTheDocument();
 
@@ -119,6 +123,10 @@ describe('owner booking', () => {
       status: 'booked',
       price: 498,
     });
+
+    await user.click(screen.getByRole('button', { name: 'Book' }));
+    expect(screen.getByRole('checkbox', { name: 'Luna' })).not.toBeChecked();
+    expect(screen.queryByText('That walk is full.')).not.toBeInTheDocument();
 
     unmount();
     renderApp(FREE_NOW, store);
@@ -134,16 +142,19 @@ describe('owner booking', () => {
     await user.click(screen.getByRole('radio', { name: 'Thursday 3 December' }));
     await user.click(screen.getByRole('radio', { name: '60 min 299 kr' }));
     expect(screen.getByRole('radio', { name: dotJoin(formatSlot('8-10'), 'full') })).toBeDisabled();
-    expect(screen.getByText('That walk is full.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Book for 299/ })).toBeDisabled();
+    expect(screen.queryByText('That walk is full.')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: formatSlot('11-13') }));
+    expect(screen.queryByText('That walk is full.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Book for 299/ })).toBeEnabled();
     expect(savedData(store).bookings).toHaveLength(buildDemoData(FREE_NOW).bookings.length);
 
     await user.click(screen.getByRole('radio', { name: 'Wednesday 2 December' }));
-    expect(screen.getByText('Luna is already booked on this walk.')).toBeInTheDocument();
+    expect(screen.queryByText('Luna is already booked on this walk.')).not.toBeInTheDocument();
     expect(screen.getByRole('radio', { name: dotJoin(formatSlot('8-10'), 'booked') })).toBeDisabled();
 
     await user.click(screen.getByRole('radio', { name: '30 min 199 kr' }));
-    expect(screen.getByText('Luna is already booked in that time slot.')).toBeInTheDocument();
+    expect(screen.queryByText('Luna is already booked in that time slot.')).not.toBeInTheDocument();
     expect(savedData(store).bookings).toHaveLength(buildDemoData(FREE_NOW).bookings.length);
   });
 
@@ -237,7 +248,7 @@ describe('monthly total', () => {
     const expected = monthlyAmountOwed('owner_liv', month.year, month.month, seeded.bookings, seeded.walks);
     expect(expected).toBeGreaterThan(0);
     const card = screen.getByRole('button', { name: /December ·/ });
-    expect(card).toHaveTextContent('1 late cancel');
+    expect(card.textContent ?? '').toMatch(/\d+ walks \+ 1 late cancel/);
     expect(card.textContent?.replaceAll('\u00a0', ' ')).toContain(formatKr(expected).replaceAll('\u00a0', ' '));
     expect(card).not.toHaveTextContent('so far');
 

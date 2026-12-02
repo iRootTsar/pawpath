@@ -91,13 +91,14 @@ describe('cancel timing', () => {
     const user = userEvent.setup();
     const store = memoryStore();
     render(<App now={new Date('2026-12-02T19:30:00.000Z')} store={store} />);
+    await user.selectOptions(screen.getByLabelText('Viewing as'), 'owner_erik');
     await user.click(screen.getByRole('button', { name: 'My walks' }));
-    const card = screen.getByRole('article', { name: /Wed 2 Dec/ });
+    const card = screen.getByRole('article', { name: /Thu 3 Dec/ });
 
     const current = savedData(store);
     const bookings = current.bookings.map((booking) => {
       const walk = current.walks.find((item) => item.id === booking.walkId);
-      if (booking.ownerId === 'owner_astrid' && walk?.date === '2026-12-02') {
+      if (booking.ownerId === 'owner_erik' && walk?.date === '2026-12-03') {
         return { ...booking, status: 'cancelled' as const };
       }
       return booking;
@@ -114,7 +115,7 @@ describe('cancel timing', () => {
     const after = savedData(store);
     const row = after.bookings.find((booking) => {
       const walk = after.walks.find((item) => item.id === booking.walkId);
-      return booking.ownerId === 'owner_astrid' && walk?.date === '2026-12-02' && booking.dogIds.includes('dog_luna');
+      return booking.ownerId === 'owner_erik' && walk?.date === '2026-12-03';
     });
     expect(row?.status).toBe('cancelled');
     expect(after.bookings.some((booking) => booking.id === 'book_from_other_tab')).toBe(true);
@@ -165,25 +166,79 @@ describe('today’s slots', () => {
     render(<App store={memoryStore()} />);
     await user.click(screen.getByRole('radio', { name: 'Wednesday 2 December' }));
     await user.click(screen.getByRole('radio', { name: '60 min 299 kr' }));
-    expect(screen.getByRole('radio', { name: formatSlot('8-10') })).toBeDisabled();
-    expect(screen.getByText(`${formatSlot('8-10')} has already started.`)).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: dotJoin(formatSlot('8-10'), 'started') })).toBeDisabled();
+    expect(screen.queryByText(`${formatSlot('8-10')} has already started.`)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: formatSlot('15-17') }));
+    expect(screen.queryByText(`${formatSlot('8-10')} has already started.`)).not.toBeInTheDocument();
+    expect(screen.queryByText('That walk is full.')).not.toBeInTheDocument();
     expect(screen.getByRole('radio', { name: formatSlot('15-17') })).toBeEnabled();
   });
 
-  it('tags a finished slot today as Done and leaves a later walk Upcoming', async () => {
+  it('tags a finished slot today as Walked and leaves a later walk Upcoming', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(LATE_MORNING);
     const user = userEvent.setup();
     render(<App store={memoryStore()} />);
     await user.click(screen.getByRole('button', { name: 'My walks' }));
+    const card = screen.getByRole('article', { name: /Wed 2 Dec/ });
+    expect(within(card).getByText('Walked ✓')).toBeInTheDocument();
+    expect(screen.getByText('Past').compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await user.click(screen.getByRole('button', { name: /December ·/ }));
     const dialog = screen.getByRole('dialog');
     const today = dotJoin(formatWalkDay('2026-12-02'), formatSlot('8-10'));
     const row = within(dialog).getByText(today).closest('li');
     expect(row).toBeTruthy();
-    expect(within(row as HTMLElement).getByText('Done')).toBeInTheDocument();
+    expect(within(row as HTMLElement).getByText('Walked ✓')).toHaveClass('tag-g');
+    expect(within(row as HTMLElement).queryByText('Done')).not.toBeInTheDocument();
     expect(within(row as HTMLElement).queryByText('Upcoming')).not.toBeInTheDocument();
     expect(within(dialog).getAllByText('Upcoming').length).toBeGreaterThan(0);
+  });
+
+  it('keeps today’s walk under Upcoming with a Today tag until checkout or the slot ends', async () => {
+    const user = userEvent.setup();
+    const morning = render(<App now={MORNING} store={memoryStore()} />);
+    await user.click(screen.getByRole('button', { name: 'My walks' }));
+    const card = screen.getByRole('article', { name: /Wed 2 Dec/ });
+    expect(within(card).getByText('Today')).toBeInTheDocument();
+    expect(screen.getByText('Upcoming').compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.compareDocumentPosition(screen.getByText('Past')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /December ·/ }));
+    const row = within(screen.getByRole('dialog'))
+      .getByText(dotJoin(formatWalkDay('2026-12-02'), formatSlot('8-10')))
+      .closest('li');
+    expect(within(row as HTMLElement).getByText('Today')).toBeInTheDocument();
+    expect(within(row as HTMLElement).queryByText('Walked ✓')).not.toBeInTheDocument();
+    morning.unmount();
+
+    const store = memoryStore();
+    const data = buildDemoData(MORNING);
+    const walk = data.walks.find(
+      (item) =>
+        item.date === '2026-12-02' &&
+        item.slot === '8-10' &&
+        data.bookings.some((booking) => booking.walkId === item.id && booking.ownerId === 'owner_astrid' && booking.status === 'booked'),
+    );
+    data.checkIns.push({
+      id: 'check_today',
+      walkId: walk!.id,
+      startedAt: '2026-12-02T06:10:00.000Z',
+      endedAt: '2026-12-02T06:40:00.000Z',
+      photo: null,
+      note: 'Home early.',
+    });
+    saveState(data, store, '2026-12-02');
+    render(<App now={MORNING} store={store} />);
+    await user.click(screen.getByRole('button', { name: 'My walks' }));
+    const finished = screen.getByRole('article', { name: /Wed 2 Dec/ });
+    expect(within(finished).getByText('Walked ✓')).toBeInTheDocument();
+    expect(screen.getByText('Past').compareDocumentPosition(finished) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /December ·/ }));
+    const done = within(screen.getByRole('dialog'))
+      .getByText(dotJoin(formatWalkDay('2026-12-02'), formatSlot('8-10')))
+      .closest('li');
+    expect(within(done as HTMLElement).getByText('Walked ✓')).toHaveClass('tag-g');
+    expect(within(done as HTMLElement).queryByText('Done')).not.toBeInTheDocument();
+    expect(within(done as HTMLElement).queryByText('Today')).not.toBeInTheDocument();
   });
 });
 
