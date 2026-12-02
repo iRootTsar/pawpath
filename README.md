@@ -1,6 +1,6 @@
 # PawPath
 
-PawPath is the demo web app for **Fjord Paws**, a small dog-walking business in Oslo. Ingrid Haugen runs it. Six walkers cover weekday walks for about eighty owners. Owners can book a weekday walk, cancel it, and see what they owe. Walker and admin screens come next.
+PawPath is the demo web app for **Fjord Paws**, a small dog-walking business in Oslo. Ingrid Haugen runs it. Six walkers cover weekday walks for about eighty owners. Owners can book a weekday walk, cancel it, and see what they owe. Walkers see today and check walks in and out. Ingrid’s week schedule assigns the walkers.
 
 There is no backend. Demo data is seeded into `localStorage` in the browser. Nothing is sent to a server.
 
@@ -15,7 +15,13 @@ npm run dev
 
 Open [http://localhost:5173/pawpath/](http://localhost:5173/pawpath/). The `/pawpath/` path is the Vite `base`, the same path GitHub Pages will use.
 
-Use the grey **Owner · Walker · Admin** switch at the top. There is no login. On Owner, pick someone from the demo list, then **Book**, **My walks**, or **This month**. Walker and Admin still say those screens are coming next.
+Use the grey **Owner · Walker · Admin** switch at the top. There is no login. **Reset demo data** in that strip rebuilds the seed for today.
+
+**Owner.** Pick someone from **Viewing as**, then **Book**, **My walks**, or **This month**. A slot that has already ended today is hidden. One that has started can no longer be booked.
+
+**Walker.** The same **Viewing as** list is the six walkers. Jonas Berg is the useful demo on a weekday: his morning walk is marked **Changed** until you tap the card, midday is **In progress** (check out needs a photo), and the afternoon walk is **Walked ✓**. Tap a dog’s chip to read that owner’s note. **Week** lists the rest of this week. On a Saturday or Sunday, Today is empty and Week still shows the weekday walks.
+
+**Admin.** The schedule is a week grid: three slot rows (08–10, 11–13, 15–17) and Monday–Friday columns. Arrows move the week. A yellow block has no walker. **Assign ▾** lists the walkers; anyone already on another walk in that slot is greyed out, and choosing them shows why without saving. The pill in the header counts those blocks and can hide the assigned ones. When every walk has a walker it turns green.
 
 ```bash
 npm run build
@@ -30,7 +36,7 @@ The preview is also served under `/pawpath/`.
 npm test
 ```
 
-Vitest runs the pure rules in `src/rules.ts`, checks that the demo week in `src/seed.ts` obeys them, checks storage, and renders the owner screens with Testing Library and jsdom. `npm run build` typechecks and builds the Vite app.
+Vitest runs the pure rules in `src/rules.ts`, checks that the demo in `src/seed.ts` obeys them, checks storage, and renders the owner, walker, and admin screens with Testing Library and jsdom. `npm run build` typechecks and builds the Vite app.
 
 ## Prices and booking rules
 
@@ -63,26 +69,30 @@ Other rules, all in `src/rules.ts`:
 - A group walk holds at most 4 dogs. A solo walk holds exactly one.
 - A dog with `soloOnly` can only join a solo walk. Any dog may take a solo walk.
 - A dog is never booked on two walks in the same date and slot.
+- A walker is never on two walks in the same slot on the same day. The screen says “This walker already has a walk in that time slot.”
 - One owner can put several of their own dogs on one group walk. Every dog on a booking belongs to that owner.
 - Cancelling **strictly before 20:00 Europe/Oslo on the calendar day before the walk** is free: status `cancelled`, and the amount owed is 0. The stored quote stays, so the history still shows what the walk would have cost. At 20:00 or later the status is `late_cancel` and the full quote is owed. Cancelling a booking that is already `cancelled` or `late_cancel` leaves it unchanged.
 - Only `booked` rows take a seat and hold a dog’s slot. `cancelled` and `late_cancel` free both.
 - The monthly amount owed is the sum of `booked` and `late_cancel` bookings whose **walk date** falls in that month. Free cancels are left out. 30 November stays in November. A stored price that is negative, NaN, or otherwise not a finite number of 0 or more counts as 0 owed, so one bad row cannot credit the owner or turn the month total into NaN.
 
-The demo is generated from the clock in Europe/Oslo (`buildDemoData(now)` in `src/seed.ts`). The ten weekdays before today are finished walks: each still-owed booking stays `booked`, the check-in has a start and an end, and at least two of those check-ins include a photo and a note. The next five weekdays, the same days the booking screen offers, are still ahead. One of those group walks is full, some still have free seats, and one walk has no walker yet. A free cancel and a late cancel are included so the month total has both. Tests pass a fixed `now`, including a Saturday, a day in January 2027, and a time just after midnight in Oslo.
+The demo is generated from the clock in Europe/Oslo (`buildDemoData(now)` in `src/seed.ts`). The ten weekdays before today are finished walks: each still-owed booking stays `booked`, the check-in has a start and an end, and at least two of those check-ins include a photo and a note. The next five weekdays, the same days the booking screen offers, are still ahead. One of those group walks is full, some still have free seats, and one walk has no walker yet. A second walk in that same slot is already assigned, so the schedule can show a walker who is busy. A free cancel and a late cancel are included so the month total has both. On a weekday, Jonas has three walks today (newly assigned, in progress, and done) and Kari has another morning walk. Tests pass a fixed `now`, including a Saturday, a day in January 2027, and a time just after midnight in Oslo.
 
 ## Project layout
 
 - `src/types.ts` — Admin, Owner, Dog, Walker, Walk, Booking, CheckIn
-- `src/rules.ts` — pure booking rules
-- `src/seed.ts` — demo data
-- `src/storage.ts` — `localStorage` seed (`pawpath.demo.v1`)
-- `src/App.tsx` — role switcher, logo bar, and the owner screens
+- `src/rules.ts` — pure booking and assignment rules
+- `src/seed.ts` — demo data (`SEED_VERSION` 5)
+- `src/storage.ts` — `localStorage` seed (`pawpath.demo.v1`), with the Oslo day it was built for
+- `src/seen.ts` — what each walker last opened, also in `localStorage`
+- `src/photo.ts` — compress a check-out photo in the browser
+- `src/App.tsx` — role switcher, logo bar, and the three screens
 - `src/booking.ts` — booking, cancel, and the month total, all through `src/rules.ts`
-- `src/components/` — Book, My walks, and This month
+- `src/staff.ts` — assign a walker, check in, and check out
+- `src/components/` — owner, walker, and admin screens
 
-Walks store `walkerName` as a snapshot, so a later rename of the walker does not rewrite history. Check-in photos are compressed data URLs. `public/logo-mark.svg` is the stand-in header mark; replace that one file when the client logo arrives. The seed is rebuilt from today whenever `SEED_VERSION` changes, so a January demo does not keep showing the week it was first opened.
+Walks store `walkerName` as a snapshot, so a later rename of the walker does not rewrite history. Check-out photos are JPEG data URLs, scaled so the long edge is about 800px and the file is about 200KB or less. A full `localStorage` shows “This phone is out of space, so that wasn't saved.” The walk still shows for this visit. `public/logo-mark.svg` is the stand-in header mark; replace that one file when the client logo arrives.
 
-Raising `SEED_VERSION` in `src/seed.ts` makes the next page load replace an older copy in `localStorage`.
+Each save is marked modified. Opening the app on a new Oslo day replaces the stored demo with a seed for that day, so Monday does not keep Sunday’s “today”. Raising `SEED_VERSION` in `src/seed.ts` does the same for an older copy. Every booking, cancel, assignment, and check-in re-reads storage first, and a `storage` event from another tab reloads this one.
 
 ## Deploy to GitHub Pages
 

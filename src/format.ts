@@ -1,4 +1,4 @@
-import { isWeekday, parseIsoDate, previousIsoDate } from './rules';
+import { isWeekday, parseIsoDate, previousIsoDate, weekdayIndex } from './rules';
 import type { WalkType } from './types';
 
 const EN = '\u2013';
@@ -162,4 +162,35 @@ export function walkerLine(name: string): string {
 export function photoCredit(name: string): string {
   const trimmed = name.trim();
   return `Photo from ${trimmed || 'the walker'}`;
+}
+
+export function addDays(iso: string, days: number): string {
+  let cursor = iso;
+  const step = days < 0 ? previousIsoDate : nextIsoDate;
+  for (let i = 0; i < Math.abs(days); i += 1) cursor = step(cursor);
+  return cursor;
+}
+
+/** Monday of the calendar week that contains this civil date. */
+export function mondayOf(iso: string): string {
+  const index = weekdayIndex(iso);
+  const back = index === 0 ? 6 : index - 1;
+  return addDays(iso, -back);
+}
+
+/** Monday–Friday of the week that contains this date. */
+export function weekDates(iso: string): string[] {
+  const monday = mondayOf(iso);
+  return [0, 1, 2, 3, 4].map((offset) => addDays(monday, offset));
+}
+
+export function formatShortDate(iso: string): string {
+  const date = utcDate(iso);
+  const month = new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' }).format(date);
+  return `${date.getUTCDate()} ${month}`;
+}
+
+export function formatWeekSpan(iso: string): string {
+  const monday = mondayOf(iso);
+  return `${formatShortDate(monday)} ${EN} ${formatShortDate(addDays(monday, 4))}`;
 }

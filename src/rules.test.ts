@@ -7,8 +7,10 @@ import {
   GROUP_WALK_MAX_DOGS,
   PRICE_NOK,
   SLOTS,
+  ASSIGNMENT_REASON,
   amountOwed,
   applyCancellation,
+  assignmentViolations,
   bookedDogIds,
   bookingViolations,
   classifyCancellation,
@@ -568,5 +570,29 @@ describe('monthly amount owed', () => {
     const bad = booking({ id: 'bad', dogIds: [luna.id], walkId: december.id, price: Number.NaN });
     const credit = booking({ id: 'credit', dogIds: [tassen.id], walkId: december.id, price: -100 });
     expect(monthlyAmountOwed(astrid, 2026, 12, [bad, credit], walks)).toBe(0);
+  });
+});
+
+describe('walker assignment', () => {
+  const morning = walk({ id: 'walk_morning', type: 'group', slot: '8-10', walkerId: 'walker_jonas', walkerName: 'Jonas Berg' });
+  const midday = walk({ id: 'walk_midday', type: 'solo', slot: '11-13', walkerId: 'walker_kari', walkerName: 'Kari Nilsen' });
+
+  it('lets a walker keep their walk and take a different slot', () => {
+    expect(assignmentViolations({ walkerId: 'walker_jonas', walk: morning, walks: [morning, midday] })).toEqual([]);
+    const afternoon = walk({ id: 'walk_afternoon', type: 'group', slot: '15-17', date: morning.date });
+    expect(assignmentViolations({ walkerId: 'walker_jonas', walk: afternoon, walks: [morning, afternoon] })).toEqual([]);
+  });
+
+  it('blocks a walker who already has that slot on that day', () => {
+    const other = walk({ id: 'walk_other', type: 'group', slot: '11-13', duration: 30, walkerId: '', walkerName: '' });
+    expect(assignmentViolations({ walkerId: 'walker_kari', walk: other, walks: [midday, other] })).toEqual(['walker_busy']);
+    expect(ASSIGNMENT_REASON.walker_busy).toBe('This walker already has a walk in that time slot.');
+    expect(ASSIGNMENT_REASON.walker_busy.endsWith('.')).toBe(true);
+  });
+
+  it('allows the same slot on another day and an unassigned walk', () => {
+    const nextDay = walk({ id: 'walk_next', type: 'group', slot: '11-13', date: '2026-12-03' });
+    expect(assignmentViolations({ walkerId: 'walker_kari', walk: nextDay, walks: [midday, nextDay] })).toEqual([]);
+    expect(assignmentViolations({ walkerId: '', walk: nextDay, walks: [midday, nextDay] })).toEqual([]);
   });
 });

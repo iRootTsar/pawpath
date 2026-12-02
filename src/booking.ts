@@ -517,7 +517,8 @@ export function ownerWalks(data: PawPathData, ownerId: string, today: string): {
       dogs: dogNames(data, booking.dogIds),
       checkIn: data.checkIns.find((checkIn) => checkIn.walkId === walk.id) ?? null,
     };
-    if (walk.date < today) past.push(item);
+    const finished = Boolean(item.checkIn?.endedAt);
+    if (finished || walk.date < today) past.push(item);
     else upcoming.push(item);
   }
   const byStart = (a: OwnerWalk, b: OwnerWalk) =>
@@ -545,8 +546,9 @@ export function monthStatement(
     if (when.year !== year || when.month !== month) continue;
     const late = booking.status === 'late_cancel';
     const phase = now ? slotPhase(walk.slot, walk.date, now) : 'open';
-    const upcoming = !late && (walk.date > today || (walk.date === today && phase === 'open'));
-    const done = !late && walk.date === today && phase === 'ended';
+    const finished = data.checkIns.some((item) => item.walkId === walk.id && item.endedAt);
+    const upcoming = !late && !finished && (walk.date > today || (walk.date === today && phase === 'open'));
+    const done = !late && (finished || (walk.date === today && phase === 'ended'));
     lines.push({
       id: booking.id,
       date: walk.date,

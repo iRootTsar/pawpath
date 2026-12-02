@@ -26,6 +26,9 @@ import type { Booking, Dog, Slot, Walk, WalkType } from './types';
  * on the calendar day before the walk. 20:00 exactly is a late cancel.
  * A booking that is already `cancelled` or `late_cancel` stays that way.
  * Only `booked` rows occupy a seat and a dog's slot.
+ *
+ * A walker can be on one walk per slot on a given day. Two walks in the
+ * same slot need two walkers.
  */
 
 export const SLOTS = ['8-10', '11-13', '15-17'] as const satisfies readonly Slot[];
@@ -395,3 +398,31 @@ export function monthlyAmountOwed(
   }
   return total;
 }
+
+export type AssignmentViolation = 'walker_busy';
+
+/**
+ * A walker cannot be on two walks in the same slot on the same day.
+ * The walk being saved is left out, so keeping the same walker is fine.
+ * An empty walker id is an unassigned walk and is not a clash.
+ */
+export function assignmentViolations(input: {
+  walkerId: string;
+  walk: Pick<Walk, 'id' | 'date' | 'slot'>;
+  walks: readonly Walk[];
+}): AssignmentViolation[] {
+  if (!input.walkerId) return [];
+  const busy = input.walks.some(
+    (other) =>
+      other.id !== input.walk.id &&
+      other.walkerId === input.walkerId &&
+      other.date === input.walk.date &&
+      other.slot === input.walk.slot,
+  );
+  return busy ? ['walker_busy'] : [];
+}
+
+/** Plain language for a refused walker assignment. */
+export const ASSIGNMENT_REASON: Record<AssignmentViolation, string> = {
+  walker_busy: 'This walker already has a walk in that time slot.',
+};
