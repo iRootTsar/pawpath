@@ -1,5 +1,5 @@
 import { describeLength, type MonthStatement, type OwnerWalk } from '../booking';
-import { dotJoin, formatClock, formatKr, formatSlot, formatWalkDay, photoCredit, walkerLine } from '../format';
+import { dotJoin, formatClock, formatSlot, formatWalkDay, photoCredit, walkerLine } from '../format';
 
 export function WalksScreen({
   upcoming,
@@ -76,13 +76,8 @@ export function WalksScreen({
       })}
 
       <button type="button" className="month-card" onClick={onOpenMonth} aria-haspopup="dialog">
-        <span>
-          <strong>{statement.title}</strong>
-          <span className="muted">{statement.summary}</span>
-        </span>
-        <span className="month-figure">
-          {formatKr(statement.total)} <span aria-hidden="true">›</span>
-        </span>
+        <span>{statement.summary}</span>
+        <span aria-hidden="true">›</span>
       </button>
     </div>
   );

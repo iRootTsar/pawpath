@@ -32,7 +32,7 @@ export function OwnerApp({
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [monthOpen, setMonthOpen] = useState(false);
   const calendar = osloCalendar(now());
-  const statement = monthStatement(data, ownerId, calendar.year, calendar.month);
+  const statement = monthStatement(data, ownerId, calendar.year, calendar.month, calendar.iso);
   const walks = ownerWalks(data, ownerId, calendar.iso);
   const terms = cancelId ? cancellationTerms(data, cancelId, now()) : null;
   const title = tab === 'book' ? 'Book a walk' : tab === 'walks' ? 'My walks' : 'This month';

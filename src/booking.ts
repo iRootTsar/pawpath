@@ -98,6 +98,8 @@ export interface MonthLine {
   dogs: string;
   price: number;
   late: boolean;
+  /** Walk date is today or later. A late cancel still wins the tag. */
+  upcoming: boolean;
 }
 
 export interface MonthStatement {
@@ -473,7 +475,13 @@ export function ownerWalks(data: PawPathData, ownerId: string, today: string): {
   return { upcoming, past };
 }
 
-export function monthStatement(data: PawPathData, ownerId: string, year: number, month: number): MonthStatement {
+export function monthStatement(
+  data: PawPathData,
+  ownerId: string,
+  year: number,
+  month: number,
+  today: string,
+): MonthStatement {
   const total = monthlyAmountOwed(ownerId, year, month, data.bookings, data.walks);
   const lines: MonthLine[] = [];
   for (const booking of data.bookings) {
@@ -482,6 +490,7 @@ export function monthStatement(data: PawPathData, ownerId: string, year: number,
     if (!walk) continue;
     const when = parseIsoDate(walk.date);
     if (when.year !== year || when.month !== month) continue;
+    const late = booking.status === 'late_cancel';
     lines.push({
       id: booking.id,
       date: walk.date,
@@ -489,17 +498,28 @@ export function monthStatement(data: PawPathData, ownerId: string, year: number,
       when: dotJoin(formatWalkDay(walk.date), formatSlot(walk.slot)),
       dogs: dogNames(data, booking.dogIds),
       price: amountOwed(booking),
-      late: booking.status === 'late_cancel',
+      late,
+      upcoming: !late && walk.date >= today,
     });
   }
   lines.sort((a, b) => a.date.localeCompare(b.date) || SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot));
   const walkCount = lines.filter((line) => !line.late).length;
   const lateCount = lines.filter((line) => line.late).length;
-  const walkWord = `${walkCount} ${walkCount === 1 ? 'walk' : 'walks'}`;
-  const summary =
-    lateCount > 0 ? dotJoin(walkWord, `${lateCount} late ${lateCount === 1 ? 'cancel' : 'cancels'}`) : walkWord;
   const label = monthLabel(year, month);
-  return { year, month, label, title: `${label} so far`, summary, total, walkCount, lateCount, lines };
+  const parts = [label, `${walkCount} ${walkCount === 1 ? 'walk' : 'walks'}`];
+  if (lateCount > 0) parts.push(`${lateCount} late ${lateCount === 1 ? 'cancel' : 'cancels'}`);
+  parts.push(formatKr(total));
+  return {
+    year,
+    month,
+    label,
+    title: label,
+    summary: parts.join(' \u00b7 '),
+    total,
+    walkCount,
+    lateCount,
+    lines,
+  };
 }
 
 export function describeLength(walk: Walk): string {

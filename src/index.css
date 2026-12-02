@@ -460,6 +460,11 @@ img {
   color: var(--r);
 }
 
+.tag-upcoming {
+  background: #eef0ee;
+  color: #6b776e;
+}
+
 .cancel,
 .btn-text-danger {
   background: none;
@@ -524,27 +529,10 @@ img {
   justify-content: space-between;
   gap: 12px;
   text-align: left;
-  color: inherit;
-  min-height: 64px;
-}
-
-.month-card strong {
-  display: block;
-  font-size: 16px;
-  font-weight: 800;
-}
-
-.month-card .muted {
-  display: block;
-  font-size: 13px;
-  margin-top: 2px;
-}
-
-.month-figure {
   color: var(--gd);
-  font-size: 17px;
+  min-height: 64px;
+  font-size: 15px;
   font-weight: 800;
-  white-space: nowrap;
 }
 
 .month-list h2 {

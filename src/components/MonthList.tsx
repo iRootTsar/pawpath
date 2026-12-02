@@ -15,13 +15,14 @@ export function MonthList({ statement }: { statement: MonthStatement }) {
             </span>
             <span className="line-end">
               {line.late ? <span className="tag tag-r">Late cancel</span> : null}
+              {!line.late && line.upcoming ? <span className="tag tag-upcoming">Upcoming</span> : null}
               <strong>{formatKr(line.price)}</strong>
             </span>
           </li>
         ))}
       </ul>
       <p className="month-total-row">
-        <span>Total</span>
+        <span>{statement.label} total</span>
         <strong>{formatKr(statement.total)}</strong>
       </p>
       <p className="pay">Pay by Vipps or invoice as usual</p>

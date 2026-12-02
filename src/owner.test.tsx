@@ -187,7 +187,7 @@ describe('owner cancellation', () => {
     expect(booking?.status).toBe(classifyCancellation(walk!.date, FREE_NOW));
     expect(amountOwed(booking!)).toBe(0);
     const owed = monthlyAmountOwed('owner_astrid', 2026, 12, saved.bookings, saved.walks);
-    expect(screen.getByRole('button', { name: /December so far/ })).toHaveTextContent(formatKr(owed));
+    expect(screen.getByRole('button', { name: /December ·/ })).toHaveTextContent(formatKr(owed));
   });
 
   it('charges a late cancel after the deadline', async () => {
@@ -209,11 +209,12 @@ describe('owner cancellation', () => {
     expect(booking?.status).toBe(classifyCancellation(walk!.date, FREE_NOW));
     expect(amountOwed(booking!)).toBe(498);
     const owed = monthlyAmountOwed('owner_astrid', 2026, 12, saved.bookings, saved.walks);
-    expect(screen.getByRole('button', { name: /December so far/ })).toHaveTextContent(formatKr(owed));
+    expect(screen.getByRole('button', { name: /December ·/ })).toHaveTextContent(formatKr(owed));
 
-    await user.click(screen.getByRole('button', { name: /December so far/ }));
+    await user.click(screen.getByRole('button', { name: /December ·/ }));
     const sheet = screen.getByRole('dialog');
     expect(sheet).toHaveTextContent('Late cancel');
+    expect(sheet).toHaveTextContent('December total');
     expect(sheet).toHaveTextContent('Wed 2 Dec');
     expect(sheet).toHaveTextContent('Pay by Vipps or invoice as usual');
     expect(sheet).toHaveTextContent(formatKr(owed));
@@ -230,21 +231,27 @@ describe('monthly total', () => {
     const month = osloCalendar(FREE_NOW);
     const expected = monthlyAmountOwed('owner_liv', month.year, month.month, seeded.bookings, seeded.walks);
     expect(expected).toBeGreaterThan(0);
-    const card = screen.getByRole('button', { name: /December so far/ });
+    const card = screen.getByRole('button', { name: /December ·/ });
     expect(card).toHaveTextContent('1 late cancel');
     expect(card).toHaveTextContent(formatKr(expected));
+    expect(card).not.toHaveTextContent('so far');
 
     await user.click(card);
     const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'December' })).toBeInTheDocument();
     expect(dialog).toHaveTextContent('Late cancel');
+    expect(dialog).toHaveTextContent('Upcoming');
+    expect(dialog).toHaveTextContent('December total');
     expect(dialog).toHaveTextContent('Bjørn');
     expect(dialog).toHaveTextContent(formatKr(expected));
     expect(dialog).toHaveTextContent('Pay by Vipps or invoice as usual');
     await user.click(within(dialog).getByRole('button', { name: 'Close' }));
 
     await user.click(screen.getByRole('button', { name: 'This month' }));
-    expect(screen.getByRole('heading', { name: 'December so far' })).toBeInTheDocument();
-    expect(screen.getByText('Late cancel')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'December' })).toBeInTheDocument();
+    expect(screen.getByText('December total')).toBeInTheDocument();
+    expect(screen.getAllByText('Late cancel').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Upcoming').length).toBeGreaterThan(0);
     expect(screen.getByText('Pay by Vipps or invoice as usual')).toBeInTheDocument();
     expect(screen.getByText(formatKr(expected))).toBeInTheDocument();
   });
