@@ -53,7 +53,7 @@ If the owner already has a `booked` booking on that walk, a second booking has n
 
 If the booking that held the full-price dog is cancelled later, the other booking keeps the price it was given. Fjord Paws does not move the full price onto the remaining dogs. A free cancel of the 299 booking leaves the extra dog at 199 owed. A late cancel still owes the stored 299, plus the stored 199.
 
-Change `PRICE_NOK` and `EXTRA_DOG_DISCOUNT_NOK` in `src/rules.ts`. Those are the only price settings. `src/rules.test.ts` records the current rates, and `src/seed.test.ts` records what the demo week owes, so those tests are updated in the same change.
+Change `PRICE_NOK` and `EXTRA_DOG_DISCOUNT_NOK` in `src/rules.ts`. Those are the only price settings. `src/rules.test.ts` records the current rates, and the seed is priced with `quoteBookingPrice`, so a price change has to keep the generated bookings in step.
 
 Two of Astrid’s dogs on a 60-minute group walk are one booking at 498 NOK. Liv’s two dogs on a 30-minute group walk are 298 NOK.
 
@@ -68,7 +68,7 @@ Other rules, all in `src/rules.ts`:
 - Only `booked` rows take a seat and hold a dog’s slot. `cancelled` and `late_cancel` free both.
 - The monthly amount owed is the sum of `booked` and `late_cancel` bookings whose **walk date** falls in that month. Free cancels are left out. 30 November stays in November. A stored price that is negative, NaN, or otherwise not a finite number of 0 or more counts as 0 owed, so one bad row cannot credit the owner or turn the month total into NaN.
 
-The demo week is Monday 30 November 2026 through Friday 4 December 2026: Ingrid, 6 walkers, 8 owners, 12 dogs (Freya and Storm are solo-only), and a week of bookings that follow these rules. Erik’s Thursday walk is a free cancel. Liv’s Friday walk is a late cancel.
+The demo is generated from the clock in Europe/Oslo (`buildDemoData(now)` in `src/seed.ts`). The ten weekdays before today are finished walks: each still-owed booking stays `booked`, the check-in has a start and an end, and at least two of those check-ins include a photo and a note. The next five weekdays, the same days the booking screen offers, are still ahead. One of those group walks is full, some still have free seats, and one walk has no walker yet. A free cancel and a late cancel are included so the month total has both. Tests pass a fixed `now`, including a Saturday, a day in January 2027, and a time just after midnight in Oslo.
 
 ## Project layout
 
@@ -80,7 +80,7 @@ The demo week is Monday 30 November 2026 through Friday 4 December 2026: Ingrid,
 - `src/booking.ts` — booking, cancel, and the month total, all through `src/rules.ts`
 - `src/components/` — Book, My walks, and This month
 
-Walks store `walkerName` as a snapshot, so a later rename of the walker does not rewrite history. Check-in photos are compressed data URLs. The seed includes two finished check-ins with small placeholder photos. `public/logo-mark.svg` is the stand-in header mark; replace that one file when the client logo arrives.
+Walks store `walkerName` as a snapshot, so a later rename of the walker does not rewrite history. Check-in photos are compressed data URLs. `public/logo-mark.svg` is the stand-in header mark; replace that one file when the client logo arrives. The seed is rebuilt from today whenever `SEED_VERSION` changes, so a January demo does not keep showing the week it was first opened.
 
 Raising `SEED_VERSION` in `src/seed.ts` makes the next page load replace an older copy in `localStorage`.
 

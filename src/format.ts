@@ -1,4 +1,4 @@
-import { isWeekday, parseIsoDate } from './rules';
+import { isWeekday, parseIsoDate, previousIsoDate } from './rules';
 import type { WalkType } from './types';
 
 const EN = '\u2013';
@@ -44,6 +44,17 @@ export function nextWeekdays(from: Date, count = 5): string[] {
     cursor = nextIsoDate(cursor);
   }
   return dates;
+}
+
+/** The `count` weekdays strictly before today in Europe/Oslo, oldest first. */
+export function previousWeekdays(from: Date, count: number): string[] {
+  const dates: string[] = [];
+  let cursor = previousIsoDate(osloIsoDate(from));
+  for (let guard = 0; dates.length < count && guard < 40; guard += 1) {
+    if (isWeekday(cursor)) dates.push(cursor);
+    cursor = previousIsoDate(cursor);
+  }
+  return dates.reverse();
 }
 
 function utcDate(iso: string): Date {

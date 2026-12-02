@@ -18,15 +18,11 @@ const TABS: { id: Tab; label: string }[] = [
 export function OwnerApp({
   data,
   ownerId,
-  owners,
-  onOwner,
   now,
   onChange,
 }: {
   data: PawPathData;
   ownerId: string;
-  owners: PawPathData['owners'];
-  onOwner: (ownerId: string) => void;
   now: () => Date;
   onChange: (data: PawPathData) => void;
 }) {
@@ -36,15 +32,14 @@ export function OwnerApp({
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [monthOpen, setMonthOpen] = useState(false);
   const calendar = osloCalendar(now());
-  const owner = owners.find((item) => item.id === ownerId) ?? owners[0];
-  const statement = monthStatement(data, owner.id, calendar.year, calendar.month);
-  const walks = ownerWalks(data, owner.id, calendar.iso);
+  const statement = monthStatement(data, ownerId, calendar.year, calendar.month);
+  const walks = ownerWalks(data, ownerId, calendar.iso);
   const terms = cancelId ? cancellationTerms(data, cancelId, now()) : null;
   const title = tab === 'book' ? 'Book a walk' : tab === 'walks' ? 'My walks' : 'This month';
 
   useEffect(() => {
     if (!toast) return;
-    const id = window.setTimeout(() => setToast(null), 4000);
+    const id = window.setTimeout(() => setToast(null), 3500);
     return () => window.clearTimeout(id);
   }, [toast]);
 
@@ -53,29 +48,19 @@ export function OwnerApp({
     if (!node) return;
     if (typeof node.scrollTo === 'function') node.scrollTo(0, 0);
     else node.scrollTop = 0;
-  }, [tab, owner.id]);
+  }, [tab, ownerId]);
 
   return (
     <div className="owner">
       <div className="titlebar">
         <h1>{title}</h1>
       </div>
-      <label className="viewer">
-        <span>Viewing as</span>
-        <select value={owner.id} onChange={(event) => onOwner(event.target.value)}>
-          {owners.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
-        </select>
-      </label>
       <div className="phone-body" ref={scroller}>
         {tab === 'book' ? (
           <BookScreen
-            key={owner.id}
+            key={ownerId}
             data={data}
-            ownerId={owner.id}
+            ownerId={ownerId}
             now={now}
             onBooked={(next) => {
               onChange(next);
@@ -97,7 +82,7 @@ export function OwnerApp({
         {tab === 'month' ? <MonthList statement={statement} /> : null}
       </div>
       {toast ? (
-        <p className="toast" role="status">
+        <p className="toast" role="status" aria-live="polite">
           {toast}
         </p>
       ) : null}

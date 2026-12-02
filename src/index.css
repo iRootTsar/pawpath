@@ -83,9 +83,12 @@ img {
 
 .role-bar {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
+  gap: 6px 12px;
   background: var(--bar);
-  padding: 6px 12px;
+  padding: 6px 12px 8px;
 }
 
 .role-switch {
@@ -162,28 +165,28 @@ img {
 
 .viewer {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 14px;
-  background: #fff;
-  border-bottom: 1px solid var(--line);
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
   color: var(--m);
   font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.viewer select {
-  min-height: 44px;
-  border-radius: 10px;
-  border: 1.5px solid var(--line);
-  background: #fff;
-  color: var(--t);
-  font-size: 16px;
   font-weight: 700;
   letter-spacing: 0;
   text-transform: none;
+}
+
+.viewer select {
+  min-height: 36px;
+  max-width: 10.5rem;
+  border-radius: 999px;
+  border: 0;
+  background: var(--segment);
+  color: var(--t);
+  font-size: 13px;
+  font-weight: 700;
   padding: 0 10px;
 }
 
@@ -312,7 +315,21 @@ img {
   cursor: pointer;
 }
 
-.opt span:last-of-type {
+.opt-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+
+.opt-hint {
+  color: var(--m);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.opt > span:last-of-type {
   color: var(--m);
   font-weight: 700;
 }
@@ -323,8 +340,13 @@ img {
 }
 
 .opt:has(input:disabled) {
-  opacity: 0.45;
   cursor: not-allowed;
+  background: #f3f4f2;
+}
+
+.opt:has(input:disabled) .opt-main > span:first-child,
+.opt:has(input:disabled) > span:last-of-type {
+  color: var(--m);
 }
 
 .reasons {
@@ -599,7 +621,7 @@ img {
   position: absolute;
   left: 14px;
   right: 14px;
-  bottom: 60px;
+  bottom: calc(52px + env(safe-area-inset-bottom) + 8px);
   z-index: 5;
   background: var(--g);
   color: #fff;
@@ -608,6 +630,18 @@ img {
   padding: 12px 14px;
   text-align: center;
   box-shadow: 0 8px 20px rgb(22 70 38 / 25%);
+  animation: toast-out 3.5s ease forwards;
+}
+
+@keyframes toast-out {
+  0%,
+  86% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
 }
 
 .later {

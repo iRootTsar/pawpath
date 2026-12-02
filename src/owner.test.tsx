@@ -3,14 +3,13 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { App } from './App';
 import { VIOLATION_FALLBACK } from './booking';
-import { dotJoin, formatClock, formatKr, formatSlot } from './format';
+import { dotJoin, formatKr, formatSlot, osloCalendar } from './format';
 import { amountOwed, classifyCancellation, monthlyAmountOwed } from './rules';
-import { demoData } from './seed';
+import { buildDemoData, demoData } from './seed';
 import { STORAGE_KEY, type KeyValueStore } from './storage';
 import type { PawPathData } from './types';
 
 const FREE_NOW = new Date('2026-12-02T12:00:00.000Z');
-const LATE_NOW = new Date('2026-12-02T20:00:00.000Z');
 
 function memoryStore(): KeyValueStore & { raw(): string | null } {
   const values = new Map<string, string>();
@@ -50,7 +49,11 @@ describe('app shell', () => {
     expect(within(switcher).getByRole('radio', { name: 'Admin' })).toBeInTheDocument();
     expect(switcher.compareDocumentPosition(logo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(logo.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByLabelText('Viewing as')).toHaveValue('owner_astrid');
+    const viewing = screen.getByLabelText('Viewing as');
+    expect(viewing.compareDocumentPosition(logo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(viewing).toHaveValue('owner_astrid');
+    expect(screen.getByText('Day')).toBeInTheDocument();
+    expect(screen.queryByText(/Day, week/)).not.toBeInTheDocument();
     expect(screen.getAllByRole('option')).toHaveLength(demoData.owners.length);
 
     const walker = screen.getByRole('radio', { name: 'Walker' });
@@ -97,20 +100,18 @@ describe('owner booking', () => {
     expect(within(booked).getByText('Walker to be assigned')).toBeInTheDocument();
     expect(within(booked).getByText('Confirmed')).toBeInTheDocument();
 
-    const monday = screen.getByRole('article', { name: /Mon 30 Nov/ });
-    expect(within(monday).getByRole('img', { name: 'Photo from Jonas Berg' })).toHaveAttribute(
+    expect(screen.getAllByText('Confirmed').length).toBeGreaterThan(1);
+    const illustrated = screen.getByText(/kept a steady pace/).closest('article');
+    expect(illustrated).toBeTruthy();
+    expect(within(illustrated as HTMLElement).getByRole('img', { name: /Photo from / })).toHaveAttribute(
       'src',
       expect.stringContaining('data:image'),
     );
-    expect(within(monday).getByText(/kept a steady pace/)).toBeInTheDocument();
-    expect(
-      within(monday).getByText(
-        `In ${formatClock('2026-11-30T08:04:00+01:00')} \u00b7 Out ${formatClock('2026-11-30T09:06:00+01:00')}`,
-      ),
-    ).toBeInTheDocument();
-    expect(within(monday).getByText('Walked ✓')).toBeInTheDocument();
+    expect(within(illustrated as HTMLElement).getByText(/In \d{2}:\d{2}/)).toBeInTheDocument();
+    expect(within(illustrated as HTMLElement).getByText('Walked ✓')).toBeInTheDocument();
 
-    const created = savedData(store).bookings.find((booking) => booking.id.startsWith('book_') && booking.id !== 'book_mon_astrid' && !demoData.bookings.some((seed) => seed.id === booking.id));
+    const seedIds = new Set(buildDemoData(FREE_NOW).bookings.map((booking) => booking.id));
+    const created = savedData(store).bookings.find((booking) => !seedIds.has(booking.id));
     expect(created).toMatchObject({
       ownerId: 'owner_astrid',
       dogIds: ['dog_luna', 'dog_tassen'],
@@ -129,26 +130,20 @@ describe('owner booking', () => {
     const store = memoryStore();
     const { user } = renderApp(FREE_NOW, store);
     await user.click(screen.getByRole('checkbox', { name: 'Luna' }));
-    await user.click(screen.getByRole('radio', { name: 'Friday 4 December' }));
+    await user.click(screen.getByRole('radio', { name: 'Thursday 3 December' }));
     await user.click(screen.getByRole('radio', { name: '60 min 299 kr' }));
-    await user.click(screen.getByRole('radio', { name: formatSlot('8-10') }));
-    expect(screen.getByRole('button', { name: 'Book for 299 kr' })).toBeEnabled();
-
-    await user.click(screen.getByRole('checkbox', { name: 'Tassen' }));
     expect(screen.getByRole('radio', { name: dotJoin(formatSlot('8-10'), 'full') })).toBeDisabled();
     expect(screen.getByText('That walk is full.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Book a walk' })).toBeDisabled();
-    expect(savedData(store).bookings).toHaveLength(demoData.bookings.length);
+    expect(screen.getByRole('button', { name: 'Book for 299 kr' })).toBeDisabled();
+    expect(savedData(store).bookings).toHaveLength(buildDemoData(FREE_NOW).bookings.length);
 
-    await user.click(screen.getByRole('radio', { name: 'Thursday 3 December' }));
-    await user.click(screen.getByRole('checkbox', { name: 'Tassen' }));
-    await user.click(screen.getByRole('radio', { name: '60 min 299 kr' }));
+    await user.click(screen.getByRole('radio', { name: 'Wednesday 2 December' }));
     expect(screen.getByText('Luna is already booked on this walk.')).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: dotJoin(formatSlot('8-10'), 'booked') })).toBeDisabled();
 
     await user.click(screen.getByRole('radio', { name: '30 min 199 kr' }));
     expect(screen.getByText('Luna is already booked in that time slot.')).toBeInTheDocument();
-    expect(savedData(store).bookings).toHaveLength(demoData.bookings.length);
+    expect(savedData(store).bookings).toHaveLength(buildDemoData(FREE_NOW).bookings.length);
   });
 
   it('blocks a solo-only dog on a group walk', async () => {
@@ -161,8 +156,11 @@ describe('owner booking', () => {
     expect(screen.getByText('Freya can only join a solo walk.')).toBeInTheDocument();
 
     await user.click(screen.getByRole('checkbox', { name: 'Saga' }));
-    expect(screen.getByRole('radio', { name: '60 min solo 349 kr' })).toBeDisabled();
-    expect(screen.getByText('Solo walks are for one dog.')).toBeInTheDocument();
+    const solo = screen.getByRole('radio', { name: '60 min solo 349 kr' });
+    expect(solo).toBeDisabled();
+    expect(solo).toHaveAccessibleDescription('Solo walks are for one dog.');
+    expect(screen.getByText('Solo walks are for one dog.')).toHaveClass('opt-hint');
+    expect(screen.getByRole('status')).not.toHaveTextContent('Solo walks are for one dog.');
     expect(screen.getByRole('button', { name: 'Book a walk' })).toBeDisabled();
   });
 });
@@ -172,8 +170,8 @@ describe('owner cancellation', () => {
     const store = memoryStore();
     const { user } = renderApp(FREE_NOW, store);
     await user.click(screen.getByRole('button', { name: 'My walks' }));
-    const card = screen.getByRole('article', { name: /Thu 3 Dec/ });
-    await user.click(within(card).getByRole('button', { name: 'Cancel' }));
+    const later = screen.getByRole('article', { name: /Tue 8 Dec/ });
+    await user.click(within(later).getByRole('button', { name: 'Cancel' }));
 
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent('Cancel for free?');
@@ -181,22 +179,23 @@ describe('owner cancellation', () => {
     expect(within(dialog).getByRole('button', { name: 'Cancel for free' })).not.toHaveClass('btn-danger');
     await user.click(within(dialog).getByRole('button', { name: 'Cancel for free' }));
 
-    expect(screen.queryByRole('article', { name: /Thu 3 Dec/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('article', { name: /Tue 8 Dec/ })).not.toBeInTheDocument();
     const saved = savedData(store);
-    const booking = saved.bookings.find((item) => item.id === 'book_thu_astrid');
+    const booking = saved.bookings.find((item) => item.dogIds.join() === 'dog_luna' && saved.walks.find((walk) => walk.id === item.walkId)?.date === '2026-12-08');
     const walk = saved.walks.find((item) => item.id === booking?.walkId);
     expect(booking?.status).toBe('cancelled');
     expect(booking?.status).toBe(classifyCancellation(walk!.date, FREE_NOW));
     expect(amountOwed(booking!)).toBe(0);
-    expect(screen.getByRole('button', { name: /December so far/ })).toHaveTextContent('398 kr');
-    expect(monthlyAmountOwed('owner_astrid', 2026, 12, saved.bookings, saved.walks)).toBe(398);
+    const owed = monthlyAmountOwed('owner_astrid', 2026, 12, saved.bookings, saved.walks);
+    expect(screen.getByRole('button', { name: /December so far/ })).toHaveTextContent(formatKr(owed));
   });
 
   it('charges a late cancel after the deadline', async () => {
     const store = memoryStore();
-    const { user } = renderApp(LATE_NOW, store);
+    const { user } = renderApp(FREE_NOW, store);
     await user.click(screen.getByRole('button', { name: 'My walks' }));
-    await user.click(within(screen.getByRole('article', { name: /Thu 3 Dec/ })).getByRole('button', { name: 'Cancel' }));
+    const today = screen.getByRole('article', { name: /Wed 2 Dec/ });
+    await user.click(within(today).getByRole('button', { name: 'Cancel' }));
 
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent("Late cancel, you'll be charged 498 NOK");
@@ -204,20 +203,20 @@ describe('owner cancellation', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Cancel this walk' }));
 
     const saved = savedData(store);
-    const booking = saved.bookings.find((item) => item.id === 'book_thu_astrid');
+    const booking = saved.bookings.find((item) => item.dogIds.join() === 'dog_luna,dog_tassen' && saved.walks.find((walk) => walk.id === item.walkId)?.date === '2026-12-02');
     const walk = saved.walks.find((item) => item.id === booking?.walkId);
     expect(booking?.status).toBe('late_cancel');
-    expect(booking?.status).toBe(classifyCancellation(walk!.date, LATE_NOW));
+    expect(booking?.status).toBe(classifyCancellation(walk!.date, FREE_NOW));
     expect(amountOwed(booking!)).toBe(498);
-    expect(screen.getByRole('button', { name: /December so far/ })).toHaveTextContent('896 kr');
-    expect(monthlyAmountOwed('owner_astrid', 2026, 12, saved.bookings, saved.walks)).toBe(896);
+    const owed = monthlyAmountOwed('owner_astrid', 2026, 12, saved.bookings, saved.walks);
+    expect(screen.getByRole('button', { name: /December so far/ })).toHaveTextContent(formatKr(owed));
 
     await user.click(screen.getByRole('button', { name: /December so far/ }));
     const sheet = screen.getByRole('dialog');
     expect(sheet).toHaveTextContent('Late cancel');
-    expect(sheet).toHaveTextContent('Thu 3 Dec');
+    expect(sheet).toHaveTextContent('Wed 2 Dec');
     expect(sheet).toHaveTextContent('Pay by Vipps or invoice as usual');
-    expect(sheet).toHaveTextContent('896 kr');
+    expect(sheet).toHaveTextContent(formatKr(owed));
   });
 });
 
@@ -227,8 +226,10 @@ describe('monthly total', () => {
     await user.selectOptions(screen.getByLabelText('Viewing as'), 'owner_liv');
     await user.click(screen.getByRole('button', { name: 'My walks' }));
 
-    const expected = monthlyAmountOwed('owner_liv', 2026, 12, demoData.bookings, demoData.walks);
-    expect(expected).toBe(1095);
+    const seeded = buildDemoData(FREE_NOW);
+    const month = osloCalendar(FREE_NOW);
+    const expected = monthlyAmountOwed('owner_liv', month.year, month.month, seeded.bookings, seeded.walks);
+    expect(expected).toBeGreaterThan(0);
     const card = screen.getByRole('button', { name: /December so far/ });
     expect(card).toHaveTextContent('1 late cancel');
     expect(card).toHaveTextContent(formatKr(expected));

@@ -3,7 +3,6 @@ import {
   formatKr,
   formatSlot,
   formatWalkDay,
-  isoWeek,
   monthLabel,
   nextWeekdays,
   walkLengthLabel,
@@ -74,7 +73,6 @@ export interface SlotChoice {
 
 export interface BookPreview {
   days: string[];
-  week: number;
   lengths: LengthChoice[];
   slots: SlotChoice[];
   reasons: string[];
@@ -349,7 +347,6 @@ function buttonLabel(dogCount: number, price: number | null): string {
 
 export function previewBooking(data: PawPathData, ownerId: string, draft: BookDraft, now: Date): BookPreview {
   const days = nextWeekdays(now);
-  const anchor = draft.date && days.includes(draft.date) ? draft.date : days[0];
   const lengths: LengthChoice[] = LENGTHS.map((item) => {
     const reason = lengthReason(data, draft.dogIds, item.id);
     return {
@@ -372,12 +369,11 @@ export function previewBooking(data: PawPathData, ownerId: string, draft: BookDr
   const chosen = draft.slot ? slots.find((slot) => slot.slot === draft.slot) : undefined;
   const canBook = Boolean(ready && quote && chosen && !chosen.disabled);
   const reasons = unique([
-    ...lengths.flatMap((item) => (item.reason ? [item.reason] : [])),
-    ...slots.flatMap((slot) => slot.reasons),
+    ...lengths.flatMap((item) => (item.id === 'solo' || !item.reason ? [] : [item.reason])),
+    ...slots.flatMap((slot) => slot.reasons.filter((reason) => reason !== 'Solo walks are for one dog.')),
   ]);
   return {
     days,
-    week: anchor ? isoWeek(anchor) : 0,
     lengths,
     slots,
     reasons,

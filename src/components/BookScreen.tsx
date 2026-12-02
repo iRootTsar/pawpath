@@ -83,7 +83,7 @@ export function BookScreen({
 
       <div role="radiogroup" aria-labelledby="day-label">
         <p id="day-label" className="lbl">
-          Day, week {preview.week}
+          Day
         </p>
         <div className="days">
           {preview.days.map((iso) => (
@@ -110,21 +110,33 @@ export function BookScreen({
         <p id="walk-label" className="lbl">
           Walk
         </p>
-        {preview.lengths.map((length) => (
-          <label key={length.id} className="opt">
-            <input
-              className="hit"
-              type="radio"
-              name="pawpath-length"
-              value={length.id}
-              checked={draft.length === length.id}
-              disabled={length.disabled}
-              onChange={() => setDraft((current) => ({ ...current, length: length.id as LengthId }))}
-            />
-            <span>{length.title}</span>
-            <span>{length.priceLabel}</span>
-          </label>
-        ))}
+        {preview.lengths.map((length) => {
+          const hint = length.id === 'solo' && length.reason ? length.reason : null;
+          return (
+            <label key={length.id} className="opt">
+              <input
+                className="hit"
+                type="radio"
+                name="pawpath-length"
+                value={length.id}
+                checked={draft.length === length.id}
+                disabled={length.disabled}
+                aria-labelledby={`${length.id}-title ${length.id}-price`}
+                aria-describedby={hint ? `${length.id}-hint` : undefined}
+                onChange={() => setDraft((current) => ({ ...current, length: length.id as LengthId }))}
+              />
+              <span className="opt-main">
+                <span id={`${length.id}-title`}>{length.title}</span>
+                {hint ? (
+                  <span id={`${length.id}-hint`} className="opt-hint">
+                    {hint}
+                  </span>
+                ) : null}
+              </span>
+              <span id={`${length.id}-price`}>{length.priceLabel}</span>
+            </label>
+          );
+        })}
       </div>
 
       <div role="radiogroup" aria-labelledby="slot-label">

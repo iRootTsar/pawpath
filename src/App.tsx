@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { OwnerApp } from './components/OwnerApp';
 import { loadState, saveState, type KeyValueStore } from './storage';
-import { demoData } from './seed';
+import { buildDemoData } from './seed';
 import type { PawPathData } from './types';
 
 type Role = 'owner' | 'walker' | 'admin';
@@ -51,10 +51,11 @@ export function App({ now, store }: AppProps = {}) {
   const memory = store ?? browserStore();
   const [role, setRole] = useState<Role>(readRole);
   const [data, setData] = useState<PawPathData>(() => {
+    const seed = buildDemoData(now ?? new Date());
     try {
-      return loadState(memory);
+      return loadState(memory, seed);
     } catch {
-      return structuredClone(demoData);
+      return seed;
     }
   });
   const [ownerId, setOwnerId] = useState(() => readOwner(data));
@@ -109,6 +110,18 @@ export function App({ now, store }: AppProps = {}) {
             </label>
           ))}
         </div>
+        {role === 'owner' ? (
+          <label className="viewer">
+            Viewing as
+            <select value={ownerId} onChange={(event) => setOwnerId(event.target.value)}>
+              {data.owners.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
       </div>
       {/* Stand-in mark. Replace public/logo-mark.svg when the client logo arrives. */}
       <header className="brand">
@@ -116,14 +129,7 @@ export function App({ now, store }: AppProps = {}) {
         <span className="wordmark">PawPath</span>
       </header>
       {role === 'owner' ? (
-        <OwnerApp
-          data={data}
-          ownerId={ownerId}
-          owners={data.owners}
-          onOwner={setOwnerId}
-          now={clock}
-          onChange={persist}
-        />
+        <OwnerApp data={data} ownerId={ownerId} now={clock} onChange={persist} />
       ) : (
         <Later role={role} />
       )}
