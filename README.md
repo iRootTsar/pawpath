@@ -64,9 +64,9 @@ Other rules, all in `src/rules.ts`:
 - A dog with `soloOnly` can only join a solo walk. Any dog may take a solo walk.
 - A dog is never booked on two walks in the same date and slot.
 - One owner can put several of their own dogs on one group walk. Every dog on a booking belongs to that owner.
-- Cancelling **strictly before 20:00 Europe/Oslo on the calendar day before the walk** is free: status `cancelled`, and the amount owed is 0. The stored quote stays, so the history still shows what the walk would have cost. At 20:00 or later the status is `late_cancel` and the full quote is owed.
+- Cancelling **strictly before 20:00 Europe/Oslo on the calendar day before the walk** is free: status `cancelled`, and the amount owed is 0. The stored quote stays, so the history still shows what the walk would have cost. At 20:00 or later the status is `late_cancel` and the full quote is owed. Cancelling a booking that is already `cancelled` or `late_cancel` leaves it unchanged.
 - Only `booked` rows take a seat and hold a dog’s slot. `cancelled` and `late_cancel` free both.
-- The monthly amount owed is the sum of `booked` and `late_cancel` bookings whose **walk date** falls in that month. Free cancels are left out. 30 November stays in November.
+- The monthly amount owed is the sum of `booked` and `late_cancel` bookings whose **walk date** falls in that month. Free cancels are left out. 30 November stays in November. A stored price that is negative, NaN, or otherwise not a finite number of 0 or more counts as 0 owed, so one bad row cannot credit the owner or turn the month total into NaN.
 
 The demo week is Monday 30 November 2026 through Friday 4 December 2026: Ingrid, 6 walkers, 8 owners, 12 dogs (Freya and Storm are solo-only), and a week of bookings that follow these rules. Erik’s Thursday walk is a free cancel. Liv’s Friday walk is a late cancel.
 

@@ -18,10 +18,13 @@ import type { Booking, Dog, Slot, Walk, WalkType } from './types';
  * `soloOnly` limits which walk a dog may join. It is not a separate price.
  *
  * Amount owed is `price` for `booked` and `late_cancel`, and 0 for `cancelled`.
+ * A stored price that is negative, NaN, or any other non-finite number owes 0,
+ * so one bad row cannot credit the owner or turn the month into NaN.
  * The month is the walk's calendar date, not the day the booking was made.
  *
  * A cancel is free only when it happens strictly before 20:00 Europe/Oslo
  * on the calendar day before the walk. 20:00 exactly is a late cancel.
+ * A booking that is already `cancelled` or `late_cancel` stays that way.
  * Only `booked` rows occupy a seat and a dog's slot.
  */
 
@@ -163,7 +166,14 @@ export function classifyCancellation(walkDate: string, cancelledAt: Date): 'canc
   return cancelledAt.getTime() < freeCancelDeadline(walkDate).getTime() ? 'cancelled' : 'late_cancel';
 }
 
+/**
+ * Cancels a `booked` row.
+ * A booking that is already `cancelled` or `late_cancel` is returned unchanged.
+ * A booked walk cancelled after the deadline, including after the walk has
+ * started, is still a late cancel.
+ */
 export function applyCancellation(booking: Booking, walkDate: string, cancelledAt: Date): Booking {
+  if (booking.status === 'cancelled' || booking.status === 'late_cancel') return booking;
   return { ...booking, status: classifyCancellation(walkDate, cancelledAt) };
 }
 
@@ -348,9 +358,14 @@ export function bookingViolations(check: BookingCheck): RuleViolation[] {
   return unique(violations);
 }
 
-/** 0 when the booking was cancelled in time. Otherwise the quoted price. */
+/**
+ * 0 when the booking was cancelled in time.
+ * Otherwise the quoted price, or 0 when that price is negative or not finite.
+ */
 export function amountOwed(booking: Pick<Booking, 'status' | 'price'>): number {
-  return booking.status === 'cancelled' ? 0 : booking.price;
+  if (booking.status === 'cancelled') return 0;
+  if (!Number.isFinite(booking.price) || booking.price < 0) return 0;
+  return booking.price;
 }
 
 /**

@@ -451,6 +451,36 @@ describe('cancellation deadline', () => {
     expect(amountOwed(original)).toBe(498);
   });
 
+  it('leaves an already cancelled booking cancelled', () => {
+    const original = booking({
+      id: 'book_free',
+      dogIds: [luna.id],
+      walkId: 'walk_1',
+      status: 'cancelled',
+      price: 299,
+    });
+    const next = applyCancellation(original, '2026-12-03', new Date('2026-12-03T10:00:00Z'));
+    expect(next).toBe(original);
+    expect(next.status).toBe('cancelled');
+    expect(next.price).toBe(299);
+    expect(amountOwed(next)).toBe(0);
+  });
+
+  it('leaves an already late-cancelled booking as a late cancel', () => {
+    const original = booking({
+      id: 'book_late',
+      dogIds: [luna.id],
+      walkId: 'walk_1',
+      status: 'late_cancel',
+      price: 299,
+    });
+    const next = applyCancellation(original, '2026-12-03', new Date('2026-12-01T12:00:00Z'));
+    expect(next).toBe(original);
+    expect(next.status).toBe('late_cancel');
+    expect(next.price).toBe(299);
+    expect(amountOwed(next)).toBe(299);
+  });
+
   it('leaves a later booking at its extra-dog snapshot when the full-price booking is cancelled', () => {
     const group = walk({ id: 'walk_group', type: 'group', duration: 60 });
     const first = booking({
@@ -527,5 +557,16 @@ describe('monthly amount owed', () => {
     expect(() => monthlyAmountOwed(astrid, 2026, 13, rows, walks)).toThrow(/Month/);
     const orphan = booking({ id: 'book_missing', dogIds: [luna.id], walkId: 'walk_missing', price: 199 });
     expect(() => monthlyAmountOwed(astrid, 2026, 12, [orphan], walks)).toThrow(/Unknown walk/);
+  });
+
+  it('counts a negative or non-finite stored price as 0', () => {
+    expect(amountOwed({ status: 'booked', price: -1 })).toBe(0);
+    expect(amountOwed({ status: 'late_cancel', price: Number.NaN })).toBe(0);
+    expect(amountOwed({ status: 'booked', price: Number.POSITIVE_INFINITY })).toBe(0);
+    expect(amountOwed({ status: 'cancelled', price: -50 })).toBe(0);
+    expect(amountOwed({ status: 'late_cancel', price: 299 })).toBe(299);
+    const bad = booking({ id: 'bad', dogIds: [luna.id], walkId: december.id, price: Number.NaN });
+    const credit = booking({ id: 'credit', dogIds: [tassen.id], walkId: december.id, price: -100 });
+    expect(monthlyAmountOwed(astrid, 2026, 12, [bad, credit], walks)).toBe(0);
   });
 });
