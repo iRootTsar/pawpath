@@ -5,6 +5,8 @@ import {
   formatWalkDay,
   monthLabel,
   nextWeekdays,
+  osloClock,
+  osloIsoDate,
   walkLengthLabel,
 } from './format';
 import {
@@ -19,6 +21,7 @@ import {
   conflictingWalkIds,
   dogAllowedOnWalk,
   extraDogPriceNok,
+  freeCancelDeadline,
   monthlyAmountOwed,
   ownerHasActiveBookingOnWalk,
   parseIsoDate,
@@ -69,6 +72,8 @@ export interface SlotChoice {
   disabled: boolean;
   flag: 'full' | 'booked' | null;
   reasons: string[];
+  /** Shown even when this slot is not the selected one. */
+  timeNote: string | null;
 }
 
 export interface BookPreview {
@@ -81,6 +86,8 @@ export interface BookPreview {
   price: number | null;
   canBook: boolean;
   buttonLabel: string;
+  /** False once 20:00 Oslo on the evening before the selected day has passed. */
+  showCancellationNote: boolean;
 }
 
 export interface OwnerWalk {
@@ -98,8 +105,10 @@ export interface MonthLine {
   dogs: string;
   price: number;
   late: boolean;
-  /** Walk date is today or later. A late cancel still wins the tag. */
+  /** Still to come, and today's slot has not started. A late cancel wins the tag. */
   upcoming: boolean;
+  /** Today's slot has already ended. */
+  done: boolean;
 }
 
 export interface MonthStatement {
@@ -284,7 +293,25 @@ function assessSlot(data: PawPathData, ownerId: string, dogIds: readonly string[
     disabled: violations.length > 0,
     flag,
     reasons: explainViolations(violations, data, dogIds, walk),
+    timeNote: null,
   };
+}
+
+const SLOT_HOURS: Record<Slot, { start: number; end: number }> = {
+  '8-10': { start: 8, end: 10 },
+  '11-13': { start: 11, end: 13 },
+  '15-17': { start: 15, end: 17 },
+};
+
+/** Where `now` falls inside this slot on `day`. Other days are still open. */
+export function slotPhase(slot: Slot, day: string, now: Date): 'open' | 'started' | 'ended' {
+  if (day !== osloIsoDate(now)) return 'open';
+  const { hour, minute } = osloClock(now);
+  const mins = hour * 60 + minute;
+  const window = SLOT_HOURS[slot];
+  if (mins >= window.end * 60) return 'ended';
+  if (mins >= window.start * 60) return 'started';
+  return 'open';
 }
 
 interface Quote {
@@ -360,20 +387,44 @@ export function previewBooking(data: PawPathData, ownerId: string, draft: BookDr
     };
   });
   const selectedLength = draft.length ? lengths.find((item) => item.id === draft.length) : undefined;
-  const ready = Boolean(draft.date && draft.length && draft.dogIds.length > 0 && selectedLength && !selectedLength.disabled);
-  const slots = ready
-    ? SLOTS.map((slot) => assessSlot(data, ownerId, draft.dogIds, draft.date as string, draft.length as LengthId, slot))
-    : SLOTS.map((slot) => {
-        const label = formatSlot(slot);
-        return { slot, label, text: label, disabled: false, flag: null, reasons: [] };
-      });
+  const lengthReady = Boolean(draft.date && draft.length && selectedLength && !selectedLength.disabled);
+  const dogsReady = draft.dogIds.length > 0;
+  const slots = SLOTS.flatMap((slot) => {
+    if (draft.date && slotPhase(slot, draft.date, now) === 'ended') return [];
+    const label = formatSlot(slot);
+    const started = Boolean(draft.date && slotPhase(slot, draft.date, now) === 'started');
+    const timeNote = started ? `${label} has already started.` : null;
+    const assessed =
+      lengthReady && dogsReady
+        ? assessSlot(data, ownerId, draft.dogIds, draft.date as string, draft.length as LengthId, slot)
+        : ({
+            slot,
+            label,
+            text: label,
+            disabled: false,
+            flag: null,
+            reasons: [],
+            timeNote: null,
+          } satisfies SlotChoice);
+    return [
+      {
+        ...assessed,
+        disabled: assessed.disabled || started,
+        timeNote,
+      },
+    ];
+  });
   const quote = quoteDraft(data, ownerId, draft, Boolean(selectedLength?.disabled));
   const chosen = draft.slot ? slots.find((slot) => slot.slot === draft.slot) : undefined;
-  const canBook = Boolean(ready && quote && chosen && !chosen.disabled);
+  const canBook = Boolean(lengthReady && dogsReady && quote && chosen && !chosen.disabled);
   const reasons = unique([
     ...lengths.flatMap((item) => (item.id === 'solo' || !item.reason ? [] : [item.reason])),
-    ...slots.flatMap((slot) => slot.reasons.filter((reason) => reason !== 'Solo walks are for one dog.')),
+    ...(chosen ? chosen.reasons.filter((reason) => reason !== 'Solo walks are for one dog.') : []),
   ]);
+  if (draft.date && draft.length && draft.slot && draft.dogIds.length === 0) {
+    reasons.unshift(VIOLATION_FALLBACK.no_dogs);
+  }
+  const showCancellationNote = !draft.date || now.getTime() < freeCancelDeadline(draft.date).getTime();
   return {
     days,
     lengths,
@@ -384,6 +435,7 @@ export function previewBooking(data: PawPathData, ownerId: string, draft: BookDr
     price: quote?.price ?? null,
     canBook,
     buttonLabel: buttonLabel(draft.dogIds.length, quote?.price ?? null),
+    showCancellationNote,
   };
 }
 
@@ -481,6 +533,7 @@ export function monthStatement(
   year: number,
   month: number,
   today: string,
+  now?: Date,
 ): MonthStatement {
   const total = monthlyAmountOwed(ownerId, year, month, data.bookings, data.walks);
   const lines: MonthLine[] = [];
@@ -491,6 +544,9 @@ export function monthStatement(
     const when = parseIsoDate(walk.date);
     if (when.year !== year || when.month !== month) continue;
     const late = booking.status === 'late_cancel';
+    const phase = now ? slotPhase(walk.slot, walk.date, now) : 'open';
+    const upcoming = !late && (walk.date > today || (walk.date === today && phase === 'open'));
+    const done = !late && walk.date === today && phase === 'ended';
     lines.push({
       id: booking.id,
       date: walk.date,
@@ -499,7 +555,8 @@ export function monthStatement(
       dogs: dogNames(data, booking.dogIds),
       price: amountOwed(booking),
       late,
-      upcoming: !late && walk.date >= today,
+      upcoming,
+      done,
     });
   }
   lines.sort((a, b) => a.date.localeCompare(b.date) || SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot));

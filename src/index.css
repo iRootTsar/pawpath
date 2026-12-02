@@ -6,9 +6,10 @@
   --yl: #fff6d6;
   --bg: #f7f8f5;
   --t: #1e2a22;
-  --m: #6b776e;
+  --m: #566159;
   --line: #e3e7e1;
   --r: #c2483d;
+  --tag-r: #a93a30;
   --green-tint: #e2f0e5;
   --red-tint: #fbe5e2;
   --bar: #eceeea;
@@ -79,6 +80,13 @@ img {
   flex-direction: column;
   background: var(--bg);
   color: var(--t);
+}
+
+.screen {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .role-bar {
@@ -457,12 +465,35 @@ img {
 
 .tag-r {
   background: var(--red-tint);
-  color: var(--r);
+  color: var(--tag-r);
 }
 
 .tag-upcoming {
   background: #eef0ee;
-  color: #6b776e;
+  color: var(--m);
+}
+
+.tag-done {
+  background: var(--green-tint);
+  color: var(--gd);
+}
+
+.slot-note {
+  margin: 4px 0 0;
+  color: var(--m);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.reset-demo {
+  border: 0;
+  background: none;
+  color: var(--m);
+  font-size: 12px;
+  font-weight: 700;
+  min-height: 36px;
+  padding: 0 4px;
+  text-decoration: underline;
 }
 
 .cancel,

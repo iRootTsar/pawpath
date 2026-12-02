@@ -108,17 +108,36 @@ export function dotJoin(left: string, right: string): string {
   return `${left} ${DOT} ${right}`;
 }
 
-function grouped(amount: number): string {
-  const body = String(Math.abs(Math.round(amount))).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const NBSP = '\u00a0';
+
+function grouped(amount: number, separator: string): string {
+  const body = String(Math.abs(Math.round(amount))).replace(/\B(?=(\d{3})+(?!\d))/g, separator);
   return `${amount < 0 ? '-' : ''}${body}`;
 }
 
 export function formatKr(amount: number): string {
-  return `${grouped(amount)} kr`;
+  return `${grouped(amount, NBSP)}${NBSP}kr`;
 }
 
 export function formatNok(amount: number): string {
-  return `${grouped(amount)} NOK`;
+  return `${grouped(amount, ' ')} NOK`;
+}
+
+/** Hour and minute on the Europe/Oslo wall clock. */
+export function osloClock(instant: Date): { hour: number; minute: number } {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Oslo',
+    hourCycle: 'h23',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).formatToParts(instant);
+  const value: Record<string, string> = {};
+  for (const part of parts) {
+    if (part.type !== 'literal') value[part.type] = part.value;
+  }
+  let hour = Number(value.hour);
+  if (hour === 24) hour = 0;
+  return { hour, minute: Number(value.minute) };
 }
 
 export function formatClock(iso: string): string {

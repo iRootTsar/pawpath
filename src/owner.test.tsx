@@ -9,7 +9,7 @@ import { buildDemoData, demoData } from './seed';
 import { STORAGE_KEY, type KeyValueStore } from './storage';
 import type { PawPathData } from './types';
 
-const FREE_NOW = new Date('2026-12-02T12:00:00.000Z');
+const FREE_NOW = new Date('2026-12-02T06:00:00.000Z');
 
 function memoryStore(): KeyValueStore & { raw(): string | null } {
   const values = new Map<string, string>();
@@ -68,6 +68,7 @@ describe('app shell', () => {
     expect(screen.getByRole('heading', { name: 'Walker' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Book a walk' })).not.toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'PawPath' })).toBeInTheDocument();
+    expect(screen.getByRole('main')).toBeInTheDocument();
   });
 });
 
@@ -85,14 +86,14 @@ describe('owner booking', () => {
 
     expect(screen.getByText('Luna 199 + Tassen 99')).toBeInTheDocument();
     expect(screen.getByText('(100 kr off extra dog)')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: `Book 2 dogs \u00b7 298 kr` })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Book 2 dogs · 298/ })).toBeDisabled();
     expect(screen.getByText('Free cancellation until 20:00 the evening before')).toBeInTheDocument();
 
     await user.click(screen.getByRole('radio', { name: '60 min 299 kr' }));
     expect(screen.getByText('Luna 299 + Tassen 199')).toBeInTheDocument();
     expect(screen.getByText('(100 kr off extra dog)')).toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: formatSlot('8-10') }));
-    await user.click(screen.getByRole('button', { name: `Book 2 dogs \u00b7 498 kr` }));
+    await user.click(screen.getByRole('button', { name: /Book 2 dogs · 498/ }));
 
     expect(screen.getByRole('status')).toHaveTextContent('Booked! See it in My walks');
     expect(screen.getByRole('heading', { name: 'My walks' })).toBeInTheDocument();
@@ -134,7 +135,7 @@ describe('owner booking', () => {
     await user.click(screen.getByRole('radio', { name: '60 min 299 kr' }));
     expect(screen.getByRole('radio', { name: dotJoin(formatSlot('8-10'), 'full') })).toBeDisabled();
     expect(screen.getByText('That walk is full.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Book for 299 kr' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Book for 299/ })).toBeDisabled();
     expect(savedData(store).bookings).toHaveLength(buildDemoData(FREE_NOW).bookings.length);
 
     await user.click(screen.getByRole('radio', { name: 'Wednesday 2 December' }));
@@ -187,7 +188,9 @@ describe('owner cancellation', () => {
     expect(booking?.status).toBe(classifyCancellation(walk!.date, FREE_NOW));
     expect(amountOwed(booking!)).toBe(0);
     const owed = monthlyAmountOwed('owner_astrid', 2026, 12, saved.bookings, saved.walks);
-    expect(screen.getByRole('button', { name: /December ·/ })).toHaveTextContent(formatKr(owed));
+    expect(screen.getByRole('button', { name: /December ·/ }).textContent?.replaceAll('\u00a0', ' ')).toContain(
+      formatKr(owed).replaceAll('\u00a0', ' '),
+    );
   });
 
   it('charges a late cancel after the deadline', async () => {
@@ -209,7 +212,9 @@ describe('owner cancellation', () => {
     expect(booking?.status).toBe(classifyCancellation(walk!.date, FREE_NOW));
     expect(amountOwed(booking!)).toBe(498);
     const owed = monthlyAmountOwed('owner_astrid', 2026, 12, saved.bookings, saved.walks);
-    expect(screen.getByRole('button', { name: /December ·/ })).toHaveTextContent(formatKr(owed));
+    expect(screen.getByRole('button', { name: /December ·/ }).textContent?.replaceAll('\u00a0', ' ')).toContain(
+      formatKr(owed).replaceAll('\u00a0', ' '),
+    );
 
     await user.click(screen.getByRole('button', { name: /December ·/ }));
     const sheet = screen.getByRole('dialog');
@@ -217,7 +222,7 @@ describe('owner cancellation', () => {
     expect(sheet).toHaveTextContent('December total');
     expect(sheet).toHaveTextContent('Wed 2 Dec');
     expect(sheet).toHaveTextContent('Pay by Vipps or invoice as usual');
-    expect(sheet).toHaveTextContent(formatKr(owed));
+    expect(sheet.textContent?.replaceAll('\u00a0', ' ')).toContain(formatKr(owed).replaceAll('\u00a0', ' '));
   });
 });
 
@@ -233,7 +238,7 @@ describe('monthly total', () => {
     expect(expected).toBeGreaterThan(0);
     const card = screen.getByRole('button', { name: /December ·/ });
     expect(card).toHaveTextContent('1 late cancel');
-    expect(card).toHaveTextContent(formatKr(expected));
+    expect(card.textContent?.replaceAll('\u00a0', ' ')).toContain(formatKr(expected).replaceAll('\u00a0', ' '));
     expect(card).not.toHaveTextContent('so far');
 
     await user.click(card);
@@ -243,7 +248,7 @@ describe('monthly total', () => {
     expect(dialog).toHaveTextContent('Upcoming');
     expect(dialog).toHaveTextContent('December total');
     expect(dialog).toHaveTextContent('Bjørn');
-    expect(dialog).toHaveTextContent(formatKr(expected));
+    expect(dialog.textContent?.replaceAll('\u00a0', ' ')).toContain(formatKr(expected).replaceAll('\u00a0', ' '));
     expect(dialog).toHaveTextContent('Pay by Vipps or invoice as usual');
     await user.click(within(dialog).getByRole('button', { name: 'Close' }));
 
@@ -253,7 +258,7 @@ describe('monthly total', () => {
     expect(screen.getAllByText('Late cancel').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Upcoming').length).toBeGreaterThan(0);
     expect(screen.getByText('Pay by Vipps or invoice as usual')).toBeInTheDocument();
-    expect(screen.getByText(formatKr(expected))).toBeInTheDocument();
+    expect(screen.getByText((_content, element) => element?.textContent?.replaceAll('\u00a0', ' ') === formatKr(expected).replaceAll('\u00a0', ' ') || false)).toBeInTheDocument();
   });
 });
 

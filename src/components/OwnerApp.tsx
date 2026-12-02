@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { cancelWalk, cancellationTerms, monthStatement, ownerWalks } from '../booking';
+import { cancelWalk, cancellationTerms, monthStatement, ownerWalks, type BookInput } from '../booking';
 import { formatNok, osloCalendar } from '../format';
 import type { PawPathData } from '../types';
 import { BookScreen } from './BookScreen';
@@ -19,20 +19,27 @@ export function OwnerApp({
   data,
   ownerId,
   now,
-  onChange,
+  onBook,
+  onRead,
+  onSave,
+  onSync,
 }: {
   data: PawPathData;
   ownerId: string;
   now: () => Date;
-  onChange: (data: PawPathData) => void;
+  onBook: (input: BookInput) => boolean;
+  onRead: () => PawPathData;
+  onSave: (data: PawPathData) => void;
+  onSync: (data: PawPathData) => void;
 }) {
   const [tab, setTab] = useState<Tab>('book');
   const [toast, setToast] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const [cancelId, setCancelId] = useState<string | null>(null);
+  const [cancelNotice, setCancelNotice] = useState<string | null>(null);
   const [monthOpen, setMonthOpen] = useState(false);
   const calendar = osloCalendar(now());
-  const statement = monthStatement(data, ownerId, calendar.year, calendar.month, calendar.iso);
+  const statement = monthStatement(data, ownerId, calendar.year, calendar.month, calendar.iso, now());
   const walks = ownerWalks(data, ownerId, calendar.iso);
   const terms = cancelId ? cancellationTerms(data, cancelId, now()) : null;
   const title = tab === 'book' ? 'Book a walk' : tab === 'walks' ? 'My walks' : 'This month';
@@ -62,8 +69,8 @@ export function OwnerApp({
             data={data}
             ownerId={ownerId}
             now={now}
-            onBooked={(next) => {
-              onChange(next);
+            onBooked={(input) => {
+              if (!onBook(input)) return;
               setTab('walks');
               setToast('Booked! See it in My walks');
             }}
@@ -75,7 +82,10 @@ export function OwnerApp({
             past={walks.past}
             statement={statement}
             onBook={() => setTab('book')}
-            onCancel={setCancelId}
+            onCancel={(id) => {
+              setCancelNotice(null);
+              setCancelId(id);
+            }}
             onOpenMonth={() => setMonthOpen(true)}
           />
         ) : null}
@@ -99,27 +109,71 @@ export function OwnerApp({
         ))}
       </nav>
 
-      {terms && cancelId ? (
-        <Dialog titleId="cancel-title" onClose={() => setCancelId(null)}>
-          <h2 id="cancel-title">
-            {terms.kind === 'free' ? 'Cancel for free?' : `Late cancel, you'll be charged ${formatNok(terms.price)}`}
-          </h2>
-          <p>{terms.when}</p>
-          <p className="muted">{terms.dogs}</p>
-          {terms.kind === 'free' ? <p>You won't be charged.</p> : null}
-          <button type="button" className="btn-quiet" onClick={() => setCancelId(null)}>
-            Keep the walk
-          </button>
-          <button
-            type="button"
-            className={terms.kind === 'late' ? 'btn-danger' : 'btn-text-danger'}
-            onClick={() => {
-              onChange(cancelWalk(data, cancelId, now()));
-              setCancelId(null);
-            }}
-          >
-            {terms.kind === 'late' ? 'Cancel this walk' : 'Cancel for free'}
-          </button>
+      {cancelId && (cancelNotice || terms) ? (
+        <Dialog
+          titleId="cancel-title"
+          onClose={() => {
+            setCancelId(null);
+            setCancelNotice(null);
+          }}
+        >
+          {cancelNotice ? (
+            <>
+              <h2 id="cancel-title">{cancelNotice}</h2>
+              <button
+                type="button"
+                className="btn-quiet"
+                onClick={() => {
+                  setCancelId(null);
+                  setCancelNotice(null);
+                }}
+              >
+                Close
+              </button>
+            </>
+          ) : terms ? (
+            <>
+              <h2 id="cancel-title">
+                {terms.kind === 'free' ? 'Cancel for free?' : `Late cancel, you'll be charged ${formatNok(terms.price)}`}
+              </h2>
+              <p>{terms.when}</p>
+              <p className="muted">{terms.dogs}</p>
+              {terms.kind === 'free' ? <p>You won't be charged.</p> : null}
+              <button
+                type="button"
+                className="btn-quiet"
+                onClick={() => {
+                  setCancelId(null);
+                  setCancelNotice(null);
+                }}
+              >
+                Keep the walk
+              </button>
+              <button
+                type="button"
+                className={terms.kind === 'late' ? 'btn-danger' : 'btn-text-danger'}
+                onClick={() => {
+                  const fresh = onRead();
+                  const booking = fresh.bookings.find((item) => item.id === cancelId);
+                  if (!booking || booking.status !== 'booked') {
+                    onSync(fresh);
+                    setCancelNotice('This walk was already cancelled.');
+                    return;
+                  }
+                  const latest = cancellationTerms(fresh, cancelId, now());
+                  if (terms.kind === 'free' && latest.kind === 'late') {
+                    onSync(fresh);
+                    return;
+                  }
+                  onSave(cancelWalk(fresh, cancelId, now()));
+                  setCancelId(null);
+                  setCancelNotice(null);
+                }}
+              >
+                {terms.kind === 'late' ? 'Cancel this walk' : 'Cancel for free'}
+              </button>
+            </>
+          ) : null}
         </Dialog>
       ) : null}
 

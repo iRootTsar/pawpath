@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
+import { bookWalk, type BookInput } from './booking';
 import { OwnerApp } from './components/OwnerApp';
-import { loadState, saveState, type KeyValueStore } from './storage';
 import { buildDemoData } from './seed';
+import { STORAGE_KEY, loadDemoForToday, loadState, reseedDemo, saveState, type KeyValueStore } from './storage';
 import type { PawPathData } from './types';
 
 type Role = 'owner' | 'walker' | 'admin';
@@ -51,11 +52,11 @@ export function App({ now, store }: AppProps = {}) {
   const memory = store ?? browserStore();
   const [role, setRole] = useState<Role>(readRole);
   const [data, setData] = useState<PawPathData>(() => {
-    const seed = buildDemoData(now ?? new Date());
+    const instant = now ?? new Date();
     try {
-      return loadState(memory, seed);
+      return loadDemoForToday(memory, instant);
     } catch {
-      return seed;
+      return buildDemoData(instant);
     }
   });
   const [ownerId, setOwnerId] = useState(() => readOwner(data));
@@ -83,14 +84,54 @@ export function App({ now, store }: AppProps = {}) {
     }
   }
 
-  function persist(next: PawPathData) {
-    setData(next);
+  function readFresh(): PawPathData {
+    try {
+      return loadState(memory, buildDemoData(clock()));
+    } catch {
+      return data;
+    }
+  }
+
+  function save(next: PawPathData) {
     try {
       saveState(next, memory);
     } catch {
-      // The change stays in this visit when storage is full.
+      // The change stays on screen when storage is full.
+    }
+    setData(next);
+  }
+
+  function book(input: BookInput): boolean {
+    const fresh = readFresh();
+    const result = bookWalk(fresh, input);
+    if (!result.ok) {
+      setData(fresh);
+      return false;
+    }
+    save(result.data);
+    return true;
+  }
+
+  function resetDemo() {
+    try {
+      setData(reseedDemo(memory, clock()));
+    } catch {
+      setData(buildDemoData(clock()));
     }
   }
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== STORAGE_KEY && event.key !== null) return;
+      try {
+        setData(loadState(memory, buildDemoData(clock())));
+      } catch {
+        // Keep what this tab is already showing.
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [memory]);
 
   return (
     <div className="app">
@@ -122,17 +163,22 @@ export function App({ now, store }: AppProps = {}) {
             </select>
           </label>
         ) : null}
+        <button type="button" className="reset-demo" onClick={resetDemo}>
+          Reset demo data
+        </button>
       </div>
-      {/* Stand-in mark. Replace public/logo-mark.svg when the client logo arrives. */}
-      <header className="brand">
-        <img src={`${import.meta.env.BASE_URL}logo-mark.svg`} width={26} height={40} alt="PawPath" />
-        <span className="wordmark">PawPath</span>
-      </header>
-      {role === 'owner' ? (
-        <OwnerApp data={data} ownerId={ownerId} now={clock} onChange={persist} />
-      ) : (
-        <Later role={role} />
-      )}
+      <main className="screen">
+        {/* Stand-in mark. Replace public/logo-mark.svg when the client logo arrives. */}
+        <header className="brand">
+          <img src={`${import.meta.env.BASE_URL}logo-mark.svg`} width={26} height={40} alt="PawPath" />
+          <span className="wordmark">PawPath</span>
+        </header>
+        {role === 'owner' ? (
+          <OwnerApp data={data} ownerId={ownerId} now={clock} onBook={book} onRead={readFresh} onSave={save} onSync={setData} />
+        ) : (
+          <Later role={role} />
+        )}
+      </main>
     </div>
   );
 }

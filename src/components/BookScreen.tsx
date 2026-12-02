@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { bookWalk, emptyDraft, previewBooking, type BookDraft, type LengthId } from '../booking';
+import { emptyDraft, previewBooking, type BookDraft, type BookInput, type LengthId } from '../booking';
 import { dayChoiceLabel, dayOfMonth, weekdayShort } from '../format';
 import type { PawPathData, Slot } from '../types';
 
@@ -12,7 +12,7 @@ export function BookScreen({
   data: PawPathData;
   ownerId: string;
   now: () => Date;
-  onBooked: (data: PawPathData) => void;
+  onBooked: (input: BookInput) => void;
 }) {
   const [draft, setDraft] = useState<BookDraft>(emptyDraft);
   const preview = previewBooking(data, ownerId, draft, now());
@@ -40,14 +40,13 @@ export function BookScreen({
   function onSubmit(event: FormEvent) {
     event.preventDefault();
     if (!preview.canBook || !draft.date || !draft.length || !draft.slot) return;
-    const result = bookWalk(data, {
+    onBooked({
       ownerId,
       dogIds: draft.dogIds,
       date: draft.date,
       length: draft.length,
       slot: draft.slot,
     });
-    if (result.ok) onBooked(result.data);
   }
 
   return (
@@ -159,6 +158,22 @@ export function BookScreen({
             </label>
           ))}
         </div>
+        {preview.slots.map((slot) =>
+          slot.timeNote ? (
+            <p key={slot.slot} className="slot-note">
+              {slot.timeNote}
+            </p>
+          ) : null,
+        )}
+        {preview.slots
+          .filter((slot) => slot.disabled && slot.slot !== draft.slot)
+          .flatMap((slot) => slot.reasons)
+          .filter((reason, index, all) => all.indexOf(reason) === index)
+          .map((reason) => (
+            <p key={reason} className="slot-note">
+              {reason}
+            </p>
+          ))}
       </div>
 
       {preview.reasons.length > 0 ? (
@@ -175,12 +190,19 @@ export function BookScreen({
         </p>
       ) : null}
 
-      <button className="btn" type="submit" disabled={!preview.canBook} aria-describedby="cancel-policy">
+      <button
+        className="btn"
+        type="submit"
+        disabled={!preview.canBook}
+        aria-describedby={preview.showCancellationNote ? 'cancel-policy' : undefined}
+      >
         {preview.buttonLabel}
       </button>
-      <p id="cancel-policy" className="helper">
-        Free cancellation until 20:00 the evening before
-      </p>
+      {preview.showCancellationNote ? (
+        <p id="cancel-policy" className="helper">
+          Free cancellation until 20:00 the evening before
+        </p>
+      ) : null}
     </form>
   );
 }
