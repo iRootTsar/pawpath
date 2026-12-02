@@ -158,22 +158,26 @@ export function BookScreen({
             </label>
           ))}
         </div>
-        {preview.slots.map((slot) =>
-          slot.timeNote ? (
-            <p key={slot.slot} className="slot-note">
-              {slot.timeNote}
-            </p>
-          ) : null,
-        )}
-        {preview.slots
-          .filter((slot) => slot.disabled && slot.slot !== draft.slot)
-          .flatMap((slot) => slot.reasons)
-          .filter((reason, index, all) => all.indexOf(reason) === index)
-          .map((reason) => (
-            <p key={reason} className="slot-note">
-              {reason}
-            </p>
-          ))}
+        {preview.canBook
+          ? null
+          : preview.slots.map((slot) =>
+              slot.timeNote ? (
+                <p key={slot.slot} className="slot-note">
+                  {slot.timeNote}
+                </p>
+              ) : null,
+            )}
+        {preview.canBook
+          ? null
+          : preview.slots
+              .filter((slot) => slot.disabled && slot.slot !== draft.slot)
+              .flatMap((slot) => slot.reasons)
+              .filter((reason, index, all) => all.indexOf(reason) === index)
+              .map((reason) => (
+                <p key={reason} className="slot-note">
+                  {reason}
+                </p>
+              ))}
       </div>
 
       {preview.reasons.length > 0 ? (

@@ -205,7 +205,7 @@ export function App({ now, store }: AppProps = {}) {
 
   return (
     <div className={role === 'admin' ? 'app app-wide' : 'app'}>
-      <div className="role-bar">
+      <nav className="role-bar" aria-label="Demo controls">
         <div className="role-switch" role="radiogroup" aria-label="Role">
           {ROLES.map((item) => (
             <label key={item.id}>
@@ -248,7 +248,7 @@ export function App({ now, store }: AppProps = {}) {
         <button type="button" className="reset-demo" onClick={reset}>
           Reset demo data
         </button>
-      </div>
+      </nav>
       <main className="screen">
         {/* Stand-in mark. Replace public/logo-mark.svg when the client logo arrives. */}
         <header className="brand">

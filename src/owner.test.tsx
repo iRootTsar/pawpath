@@ -44,6 +44,7 @@ describe('app shell', () => {
     const title = screen.getByRole('heading', { name: 'Book a walk' });
 
     expect(logo).toHaveAttribute('src', expect.stringContaining('logo-mark.svg'));
+    expect(screen.getByRole('navigation', { name: 'Demo controls' })).toContainElement(switcher);
     expect(within(switcher).getByRole('radio', { name: 'Owner' })).toBeChecked();
     expect(within(switcher).getByRole('radio', { name: 'Walker' })).toBeInTheDocument();
     expect(within(switcher).getByRole('radio', { name: 'Admin' })).toBeInTheDocument();
@@ -164,6 +165,17 @@ describe('owner booking', () => {
     expect(screen.getByText('Solo walks are for one dog.')).toHaveClass('opt-hint');
     expect(screen.getByRole('status')).not.toHaveTextContent('Solo walks are for one dog.');
     expect(screen.getByRole('button', { name: 'Book a walk' })).toBeDisabled();
+  });
+
+  it('hides another slot’s reason once the chosen slot can be booked', async () => {
+    const { user } = renderApp(FREE_NOW);
+    await user.click(screen.getByRole('checkbox', { name: 'Luna' }));
+    await user.click(screen.getByRole('radio', { name: 'Thursday 3 December' }));
+    await user.click(screen.getByRole('radio', { name: '60 min 299 kr' }));
+    expect(screen.getByText('That walk is full.')).toHaveClass('slot-note');
+    await user.click(screen.getByRole('radio', { name: formatSlot('15-17') }));
+    expect(screen.getByRole('button', { name: /Book for 299/ })).toBeEnabled();
+    expect(screen.queryByText('That walk is full.')).not.toBeInTheDocument();
   });
 });
 
