@@ -16,7 +16,7 @@ export function MonthList({ statement }: { statement: MonthStatement }) {
             <span className="line-end">
               {line.late ? <span className="tag tag-r">Late cancel</span> : null}
               {!line.late && line.timing === 'today' ? <span className="tag tag-today">Today</span> : null}
-              {!line.late && line.timing === 'done' ? <span className="tag tag-done">Done</span> : null}
+              {!line.late && line.timing === 'done' ? <span className="tag tag-g">Walked ✓</span> : null}
               {!line.late && line.timing === 'upcoming' ? <span className="tag tag-upcoming">Upcoming</span> : null}
               <strong>{formatKr(line.price)}</strong>
             </span>

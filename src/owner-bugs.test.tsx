@@ -174,7 +174,7 @@ describe('today’s slots', () => {
     expect(screen.getByRole('radio', { name: formatSlot('15-17') })).toBeEnabled();
   });
 
-  it('tags a finished slot today as Done and leaves a later walk Upcoming', async () => {
+  it('tags a finished slot today as Walked and leaves a later walk Upcoming', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(LATE_MORNING);
     const user = userEvent.setup();
@@ -188,7 +188,8 @@ describe('today’s slots', () => {
     const today = dotJoin(formatWalkDay('2026-12-02'), formatSlot('8-10'));
     const row = within(dialog).getByText(today).closest('li');
     expect(row).toBeTruthy();
-    expect(within(row as HTMLElement).getByText('Done')).toBeInTheDocument();
+    expect(within(row as HTMLElement).getByText('Walked ✓')).toHaveClass('tag-g');
+    expect(within(row as HTMLElement).queryByText('Done')).not.toBeInTheDocument();
     expect(within(row as HTMLElement).queryByText('Upcoming')).not.toBeInTheDocument();
     expect(within(dialog).getAllByText('Upcoming').length).toBeGreaterThan(0);
   });
@@ -206,7 +207,7 @@ describe('today’s slots', () => {
       .getByText(dotJoin(formatWalkDay('2026-12-02'), formatSlot('8-10')))
       .closest('li');
     expect(within(row as HTMLElement).getByText('Today')).toBeInTheDocument();
-    expect(within(row as HTMLElement).queryByText('Done')).not.toBeInTheDocument();
+    expect(within(row as HTMLElement).queryByText('Walked ✓')).not.toBeInTheDocument();
     morning.unmount();
 
     const store = memoryStore();
@@ -235,7 +236,8 @@ describe('today’s slots', () => {
     const done = within(screen.getByRole('dialog'))
       .getByText(dotJoin(formatWalkDay('2026-12-02'), formatSlot('8-10')))
       .closest('li');
-    expect(within(done as HTMLElement).getByText('Done')).toBeInTheDocument();
+    expect(within(done as HTMLElement).getByText('Walked ✓')).toHaveClass('tag-g');
+    expect(within(done as HTMLElement).queryByText('Done')).not.toBeInTheDocument();
     expect(within(done as HTMLElement).queryByText('Today')).not.toBeInTheDocument();
   });
 });

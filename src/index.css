@@ -494,11 +494,6 @@ img {
   text-align: center;
 }
 
-.tag-done {
-  background: var(--green-tint);
-  color: var(--gd);
-}
-
 .slot-note {
   margin: 4px 0 0;
   color: var(--m);

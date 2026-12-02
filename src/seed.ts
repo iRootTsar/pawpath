@@ -31,7 +31,7 @@ import type {
  * Freya and Storm are the two solo-only dogs.
  */
 
-export const SEED_VERSION = 5;
+export const SEED_VERSION = 6;
 
 export const admin: Admin = {
   id: 'admin_ingrid',
@@ -451,25 +451,41 @@ function walkNote(names: string[], variant: number): string {
   return `${nameList(names)} ${OWN_NOTES[variant % OWN_NOTES.length]}`;
 }
 
-/** A few built-in dog drawings. No names, and no network URLs. */
+/** Side-on dogs: floppy or rounded ears, a snout, and a tail. No names, and no network URLs. */
 function dogIllustration(variant: number): string {
-  const coats = ['#e7c07a', '#f4f1ea', '#6b4f3a', '#d08a2a', '#b9c4ce'];
-  const coat = coats[variant % coats.length];
-  const shift = (variant % 5) * 14;
-  const ears =
-    variant % 2 === 0
-      ? `<ellipse cx="${46 + shift}" cy="58" rx="8" ry="14" fill="${coat}"/><ellipse cx="${78 + shift}" cy="58" rx="8" ry="14" fill="${coat}"/>`
-      : `<path d="M${40 + shift} 62 L${48 + shift} 40 L${58 + shift} 62 Z" fill="${coat}"/><path d="M${66 + shift} 62 L${76 + shift} 40 L${84 + shift} 62 Z" fill="${coat}"/>`;
+  const coats = [
+    { coat: '#e7c07a', shade: '#c49a4e' },
+    { coat: '#f4f1ea', shade: '#cfc6b8' },
+    { coat: '#6b4f3a', shade: '#3f2d1f' },
+    { coat: '#d08a2a', shade: '#a56a16' },
+    { coat: '#b9c4ce', shade: '#8d99a6' },
+  ];
+  const { coat, shade } = coats[variant % coats.length];
+  const faceRight = variant % 2 === 1;
+  const ear =
+    variant % 3 === 2
+      ? `<ellipse cx="74" cy="58" rx="16" ry="11" fill="${shade}"/>`
+      : `<ellipse cx="80" cy="86" rx="13" ry="18" fill="${shade}"/>`;
+  const dog =
+    `<path d="M158 88 C198 78 206 46 174 40" fill="none" stroke="${coat}" stroke-width="12" stroke-linecap="round"/>` +
+    `<rect x="130" y="104" width="14" height="30" rx="7" fill="${shade}"/>` +
+    `<rect x="150" y="106" width="13" height="28" rx="6.5" fill="${coat}"/>` +
+    `<ellipse cx="114" cy="96" rx="56" ry="26" fill="${coat}"/>` +
+    `<rect x="66" y="106" width="14" height="30" rx="7" fill="${shade}"/>` +
+    `<rect x="84" y="108" width="13" height="28" rx="6.5" fill="${coat}"/>` +
+    `<circle cx="62" cy="78" r="26" fill="${coat}"/>` +
+    ear +
+    `<ellipse cx="36" cy="90" rx="18" ry="12" fill="${shade}"/>` +
+    `<ellipse cx="20" cy="88" rx="6.5" ry="5" fill="#1e2a22"/>` +
+    `<circle cx="52" cy="70" r="3.4" fill="#1e2a22"/>`;
+  const x = 28 + (variant % 5) * 10;
+  const sun = faceRight ? 70 : 250;
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180">` +
     `<rect width="320" height="180" fill="#e7f2ea"/>` +
-    `<circle cx="${250 - shift}" cy="36" r="16" fill="#FFC51C"/>` +
-    `<rect y="128" width="320" height="52" fill="#1E5C33"/>` +
-    ears +
-    `<ellipse cx="${62 + shift}" cy="96" rx="28" ry="22" fill="${coat}"/>` +
-    `<ellipse cx="${118 + shift}" cy="108" rx="46" ry="26" fill="${coat}"/>` +
-    `<circle cx="${54 + shift}" cy="92" r="3" fill="#1e2a22"/>` +
-    `<ellipse cx="${42 + shift}" cy="98" rx="6" ry="4" fill="#c47b6a"/>` +
+    `<circle cx="${sun}" cy="52" r="16" fill="#FFC51C"/>` +
+    `<rect y="136" width="320" height="44" fill="#1E5C33"/>` +
+    `<g transform="translate(${faceRight ? 300 : 0},0) scale(${faceRight ? -1 : 1},1) translate(${x},0)">${dog}</g>` +
     `</svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
