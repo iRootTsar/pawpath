@@ -1,6 +1,6 @@
 # PawPath
 
-PawPath is the demo web app for **Fjord Paws**, a small dog-walking business in Oslo. Ingrid Haugen runs it. Six walkers cover weekday walks for about eighty owners. This repository is the phone-first shell and the booking rules. The real screens are not built yet.
+PawPath is the demo web app for **Fjord Paws**, a small dog-walking business in Oslo. Ingrid Haugen runs it. Six walkers cover weekday walks for about eighty owners. Owners can book a weekday walk, cancel it, and see what they owe. Walker and admin screens come next.
 
 There is no backend. Demo data is seeded into `localStorage` in the browser. Nothing is sent to a server.
 
@@ -15,7 +15,7 @@ npm run dev
 
 Open [http://localhost:5173/pawpath/](http://localhost:5173/pawpath/). The `/pawpath/` path is the Vite `base`, the same path GitHub Pages will use.
 
-The home screen is a placeholder. Use **Owner**, **Walker**, or **Admin** to switch role. There is no login.
+Use the grey **Owner · Walker · Admin** switch at the top. There is no login. On Owner, pick someone from the demo list, then **Book**, **My walks**, or **This month**. Walker and Admin still say those screens are coming next.
 
 ```bash
 npm run build
@@ -30,7 +30,7 @@ The preview is also served under `/pawpath/`.
 npm test
 ```
 
-Vitest runs the pure rules in `src/rules.ts`, checks that the demo week in `src/seed.ts` obeys them, and checks that the seed is written to storage. `npm run build` typechecks and builds the Vite app.
+Vitest runs the pure rules in `src/rules.ts`, checks that the demo week in `src/seed.ts` obeys them, checks storage, and renders the owner screens with Testing Library and jsdom. `npm run build` typechecks and builds the Vite app.
 
 ## Prices and booking rules
 
@@ -76,9 +76,11 @@ The demo week is Monday 30 November 2026 through Friday 4 December 2026: Ingrid,
 - `src/rules.ts` — pure booking rules
 - `src/seed.ts` — demo data
 - `src/storage.ts` — `localStorage` seed (`pawpath.demo.v1`)
-- `src/App.tsx` — placeholder shell and role switcher
+- `src/App.tsx` — role switcher, logo bar, and the owner screens
+- `src/booking.ts` — booking, cancel, and the month total, all through `src/rules.ts`
+- `src/components/` — Book, My walks, and This month
 
-Walks store `walkerName` as a snapshot, so a later rename of the walker does not rewrite history. Check-in photos are compressed data URLs. The seed has no check-ins yet.
+Walks store `walkerName` as a snapshot, so a later rename of the walker does not rewrite history. Check-in photos are compressed data URLs. The seed includes two finished check-ins with small placeholder photos. `public/logo-mark.svg` is the stand-in header mark; replace that one file when the client logo arrives.
 
 Raising `SEED_VERSION` in `src/seed.ts` makes the next page load replace an older copy in `localStorage`.
 

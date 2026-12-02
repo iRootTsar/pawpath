@@ -13,7 +13,13 @@ describe('seed data', () => {
     expect(demoData.owners).toHaveLength(8);
     expect(demoData.dogs).toHaveLength(12);
     expect(demoData.dogs.filter((dog) => dog.soloOnly).map((dog) => dog.name).sort()).toEqual(['Freya', 'Storm']);
-    expect(demoData.checkIns).toEqual([]);
+    expect(demoData.checkIns).toHaveLength(2);
+    for (const checkIn of demoData.checkIns) {
+      expect(checkIn.photo).toMatch(/^data:image\//);
+      expect(checkIn.note.trim().length).toBeGreaterThan(0);
+      expect(checkIn.endedAt).toEqual(expect.any(String));
+      expect(demoData.walks.some((walk) => walk.id === checkIn.walkId)).toBe(true);
+    }
   });
 
   it('quotes a multi-dog booking with 100 NOK off each extra dog', () => {

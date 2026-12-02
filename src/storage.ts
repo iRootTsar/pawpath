@@ -54,3 +54,8 @@ export function loadDemoState(): PawPathData {
     return structuredClone(demoData);
   }
 }
+
+export function saveState(data: PawPathData, store: KeyValueStore): void {
+  const payload: PersistedState = { seedVersion: SEED_VERSION, data };
+  store.setItem(STORAGE_KEY, JSON.stringify(payload));
+}

@@ -1,0 +1,174 @@
+import { useState, type FormEvent } from 'react';
+import { bookWalk, emptyDraft, previewBooking, type BookDraft, type LengthId } from '../booking';
+import { dayChoiceLabel, dayOfMonth, weekdayShort } from '../format';
+import type { PawPathData, Slot } from '../types';
+
+export function BookScreen({
+  data,
+  ownerId,
+  now,
+  onBooked,
+}: {
+  data: PawPathData;
+  ownerId: string;
+  now: () => Date;
+  onBooked: (data: PawPathData) => void;
+}) {
+  const [draft, setDraft] = useState<BookDraft>(emptyDraft);
+  const preview = previewBooking(data, ownerId, draft, now());
+  const dogs = data.dogs.filter((dog) => dog.ownerId === ownerId);
+
+  function reconcile(next: BookDraft): BookDraft {
+    if (!next.length) return next;
+    const view = previewBooking(data, ownerId, next, now());
+    const chosen = view.lengths.find((item) => item.id === next.length);
+    if (chosen?.disabled) return { ...next, length: null };
+    return next;
+  }
+
+  function onDog(id: string, checked: boolean) {
+    setDraft((current) => {
+      const dogIds = checked
+        ? current.dogIds.includes(id)
+          ? current.dogIds
+          : [...current.dogIds, id]
+        : current.dogIds.filter((dogId) => dogId !== id);
+      return reconcile({ ...current, dogIds });
+    });
+  }
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!preview.canBook || !draft.date || !draft.length || !draft.slot) return;
+    const result = bookWalk(data, {
+      ownerId,
+      dogIds: draft.dogIds,
+      date: draft.date,
+      length: draft.length,
+      slot: draft.slot,
+    });
+    if (result.ok) onBooked(result.data);
+  }
+
+  return (
+    <form className="book" onSubmit={onSubmit}>
+      <div role="group" aria-labelledby="dogs-label">
+        <p id="dogs-label" className="lbl">
+          Dogs
+        </p>
+        <div className="chips">
+          {dogs.map((dog) => {
+            const checked = draft.dogIds.includes(dog.id);
+            return (
+              <label key={dog.id} className="chip">
+                <input
+                  className="hit"
+                  type="checkbox"
+                  name="dogs"
+                  value={dog.id}
+                  checked={checked}
+                  onChange={(event) => onDog(dog.id, event.target.checked)}
+                />
+                {checked ? (
+                  <span aria-hidden="true" className="tick">
+                    ✓{' '}
+                  </span>
+                ) : null}
+                {dog.name}
+              </label>
+            );
+          })}
+        </div>
+      </div>
+
+      <div role="radiogroup" aria-labelledby="day-label">
+        <p id="day-label" className="lbl">
+          Day, week {preview.week}
+        </p>
+        <div className="days">
+          {preview.days.map((iso) => (
+            <label key={iso} className="day">
+              <input
+                className="hit"
+                type="radio"
+                name="pawpath-day"
+                value={iso}
+                checked={draft.date === iso}
+                onChange={() => setDraft((current) => ({ ...current, date: iso }))}
+              />
+              <span className="sr">{dayChoiceLabel(iso)}</span>
+              <span aria-hidden="true">{weekdayShort(iso)}</span>
+              <span aria-hidden="true" className="num">
+                {dayOfMonth(iso)}
+              </span>
+            </label>
+          ))}
+        </div>
+      </div>
+
+      <div role="radiogroup" aria-labelledby="walk-label">
+        <p id="walk-label" className="lbl">
+          Walk
+        </p>
+        {preview.lengths.map((length) => (
+          <label key={length.id} className="opt">
+            <input
+              className="hit"
+              type="radio"
+              name="pawpath-length"
+              value={length.id}
+              checked={draft.length === length.id}
+              disabled={length.disabled}
+              onChange={() => setDraft((current) => ({ ...current, length: length.id as LengthId }))}
+            />
+            <span>{length.title}</span>
+            <span>{length.priceLabel}</span>
+          </label>
+        ))}
+      </div>
+
+      <div role="radiogroup" aria-labelledby="slot-label">
+        <p id="slot-label" className="lbl">
+          Time slot
+        </p>
+        <div className="chips">
+          {preview.slots.map((slot) => (
+            <label key={slot.slot} className={slot.flag ? 'chip slot-bad' : 'chip'}>
+              <input
+                className="hit"
+                type="radio"
+                name="pawpath-slot"
+                value={slot.slot}
+                checked={draft.slot === slot.slot}
+                disabled={slot.disabled}
+                onChange={() => setDraft((current) => ({ ...current, slot: slot.slot as Slot }))}
+              />
+              {slot.text}
+            </label>
+          ))}
+        </div>
+      </div>
+
+      {preview.reasons.length > 0 ? (
+        <div className="reasons" role="status">
+          {preview.reasons.map((reason) => (
+            <p key={reason}>{reason}</p>
+          ))}
+        </div>
+      ) : null}
+
+      {preview.breakdown ? (
+        <p className="breakdown" aria-live="polite">
+          {preview.breakdown.lead} <em>({preview.breakdown.note})</em>
+        </p>
+      ) : null}
+
+      <button className="btn" type="submit" disabled={!preview.canBook} aria-describedby="cancel-policy">
+        {preview.buttonLabel}
+      </button>
+      <p id="cancel-policy" className="helper">
+        Free cancellation until 20:00 the evening before
+      </p>
+    </form>
+  );
+}

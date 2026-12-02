@@ -10,6 +10,7 @@ import type {
   Admin,
   Booking,
   BookingStatus,
+  CheckIn,
   Dog,
   DurationMin,
   Owner,
@@ -26,9 +27,10 @@ import type {
  * No owner has two bookings on the same walk, so nobody is already on the walk.
  * One free cancel (Erik, Thursday) and one late cancel (Liv, Friday) are included.
  * Freya and Storm are the two solo-only dogs.
+ * Two finished check-ins carry small placeholder photos for the owner history.
  */
 
-export const SEED_VERSION = 2;
+export const SEED_VERSION = 3;
 
 export const admin: Admin = {
   id: 'admin_ingrid',
@@ -209,6 +211,36 @@ export const bookings: Booking[] = [
   book({ id: 'book_fri_hanna', ownerId: 'owner_hanna', dogIds: ['dog_storm'], date: FRI, slot: '15-17', status: 'booked' }),
 ];
 
+function placeholderPhoto(caption: string, sunX: number): string {
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="96" viewBox="0 0 160 96">` +
+    `<rect width="160" height="96" fill="#1E5C33"/>` +
+    `<circle cx="${sunX}" cy="26" r="12" fill="#FFC51C"/>` +
+    `<path d="M0 72 L36 48 L68 64 L108 40 L160 70 L160 96 L0 96 Z" fill="#164626"/>` +
+    `<text x="10" y="90" fill="#ffffff" font-size="12" font-family="Nunito,sans-serif">${caption}</text>` +
+    `</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+export const checkIns: CheckIn[] = [
+  {
+    id: 'check_mon_0810',
+    walkId: walkId(MON, '8-10'),
+    startedAt: '2026-11-30T08:04:00+01:00',
+    endedAt: '2026-11-30T09:06:00+01:00',
+    photo: placeholderPhoto('Park', 124),
+    note: 'Luna and Tassen kept a steady pace. Balder found every puddle.',
+  },
+  {
+    id: 'check_tue_1517',
+    walkId: walkId(TUE, '15-17'),
+    startedAt: '2026-12-01T15:05:00+01:00',
+    endedAt: '2026-12-01T15:38:00+01:00',
+    photo: placeholderPhoto('Loop', 28),
+    note: 'Luna had a quiet loop and plenty of sniffs.',
+  },
+];
+
 export const demoData: PawPathData = {
   admin,
   owners,
@@ -216,7 +248,7 @@ export const demoData: PawPathData = {
   walkers,
   walks,
   bookings,
-  checkIns: [],
+  checkIns,
 };
 
 const DEMO_DATES = [MON, TUE, WED, THU, FRI];
@@ -313,6 +345,17 @@ export function auditDemoData(data: PawPathData = demoData): string[] {
     if (walk.type === 'group' && (seated.length < 1 || seated.length > GROUP_WALK_MAX_DOGS)) {
       problems.push(`${walk.id} has ${seated.length} booked dogs.`);
     }
+  }
+
+  for (const checkIn of data.checkIns) {
+    const walk = data.walks.find((item) => item.id === checkIn.walkId);
+    if (!walk) {
+      problems.push(`${checkIn.id} points at a missing walk.`);
+      continue;
+    }
+    if (!checkIn.photo?.startsWith('data:image/')) problems.push(`${checkIn.id} needs a photo.`);
+    if (!checkIn.note.trim()) problems.push(`${checkIn.id} needs a note.`);
+    if (!checkIn.startedAt || !checkIn.endedAt) problems.push(`${checkIn.id} is missing a time.`);
   }
 
   return problems;
